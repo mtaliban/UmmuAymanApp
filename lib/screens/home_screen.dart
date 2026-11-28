@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/live.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/home_bus.dart';
 import '../widgets/app_icons.dart';
+import '../widgets/change_pin_dialog.dart';
+import '../widgets/offline_note.dart';
 import '../widgets/sale_card.dart';
 import '../widgets/table.dart';
 import '../widgets/ui.dart';
@@ -33,7 +36,9 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
   HomeData? _h;
   bool _loaded = false;
   bool _offline = false;
+  Shop? _shop;
   StreamSubscription<void>? _bus;
+  StreamSubscription<void>? _live;
 
   @override
   void initState() {
@@ -41,12 +46,21 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // Mauzo/Risiti zikibadilisha kitu -> HomeBus.refresh() -> pakia upya.
     _bus = HomeBus.stream.listen((_) => _load());
+    // Data mpya imefika (cache ilionyeshwa kwanza) → ipakie upya.
+    _live = Live.refresh.listen((_) {
+      if (mounted) _load();
+    });
     _load();
+    // Jina la duka kwa menyu ya ⋮
+    Api.i.shop().then((s) {
+      if (mounted) setState(() => _shop = s);
+    }).catchError((_) {});
   }
 
   @override
   void dispose() {
     _bus?.cancel();
+    _live?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -86,25 +100,12 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const PinScreen()), (_) => false);
   }
 
-  Future<void> _menu(String v) async {
-    if (v == 'toka') {
-      await Api.i.logout();
-      _toPin();
-    } else if (v == 'pin') {
-      await showCenterDialog(context, builder: (_) => const _ChangePin());
-    }
+  /// Toka: papo hapo — token na cache zote zinafutwa, app inarudi kwenye PIN.
+  /// Hakuna dirisha la kuthibitisha (K3).
+  void _logout() {
+    Api.i.logout(); // haisubiri jibu — kutoka hakutegemei mtandao
+    _toPin();
   }
-
-  PopupMenuItem<String> _menuItem(String v, String icon, String text) => PopupMenuItem<String>(
-        value: v,
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Row(children: [
-          AppIcon(icon, size: 18),
-          const SizedBox(width: 12),
-          Text(text, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: C.text)),
-        ]),
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -115,31 +116,21 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
       appBar: pageBar(
         dateLong(now),
         subtitle: 'Nyumbani',
-        action: PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert_rounded, color: C.text2),
-          color: Colors.white,
-          surfaceTintColor: Colors.white,
-          elevation: 8,
-          offset: const Offset(0, 44),
-          constraints: const BoxConstraints.tightFor(width: 200),
-          padding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: C.cardLine)),
-          onSelected: _menu,
-          itemBuilder: (_) => [
-            _menuItem('pin', AppIcons.key, 'Badilisha PIN'),
-            const PopupMenuDivider(height: 8),
-            _menuItem('toka', AppIcons.logOut, 'Toka'),
-          ],
-        ),
+        action: HomeMenu(shop: _shop, onLogout: _logout),
       ),
       // Nyeupe wakati inapakia (hakuna mzunguko).
-      body: !_loaded
-          ? const SizedBox.expand()
-          : _offline
-              ? _Offline(onRetry: _load)
-              : h == null || h.day == null
-                  ? const Center(child: _NoSales())
-                  : RefreshIndicator(color: C.blue, onRefresh: _load, child: _body(h)),
+      body: Column(children: [
+        const OfflineNote(),
+        Expanded(
+          child: !_loaded
+              ? const SizedBox.expand()
+              : _offline
+                  ? _Offline(onRetry: _load)
+                  : h == null || h.day == null
+                      ? const Center(child: _NoSales())
+                      : RefreshIndicator(color: C.blue, onRefresh: _load, child: _body(h)),
+        ),
+      ]),
     );
   }
 
@@ -348,43 +339,94 @@ class _ProfitTable extends StatelessWidget {
   }
 }
 
-class _ChangePin extends StatefulWidget {
-  const _ChangePin();
-  @override
-  State<_ChangePin> createState() => _ChangePinState();
-}
+/// K1 — menyu ya ⋮: duka (jina + simu) · Badilisha PIN · Toka.
+class HomeMenu extends StatelessWidget {
+  final Shop? shop;
+  final VoidCallback onLogout;
+  const HomeMenu({super.key, this.shop, required this.onLogout});
 
-class _ChangePinState extends State<_ChangePin> {
-  final _old = TextEditingController();
-  final _new = TextEditingController();
-  bool _busy = false;
-  Future<void> _save() async {
-    if (_new.text.length != 4) {
-      showError(context, 'PIN mpya iwe namba 4');
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      await Api.i.changePin(_old.text, _new.text);
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) showError(context, e);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
+  static const _blueSoft = Color(0xFFE0F2FE);
+  static const _redSoft = Color(0xFFFEE2E2);
+  static const _line = Color(0xFFF1F3F5);
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const DialogHeader('Badilisha PIN'),
-          const SizedBox(height: 14),
-          Field(label: 'PIN ya sasa', controller: _old, number: true, autofocus: true),
-          const SizedBox(height: 10),
-          Field(label: 'PIN mpya (namba 4)', controller: _new, number: true, action: TextInputAction.done, onSubmitted: (_) => _save()),
-          const SizedBox(height: 14),
-          Align(alignment: Alignment.centerRight, child: SmallButton('Hifadhi', busy: _busy, onTap: _save)),
+  Widget build(BuildContext context) => PopupMenuButton<String>(
+        icon: const Icon(Icons.more_vert_rounded, color: C.text),
+        color: Colors.white,
+        surfaceTintColor: Colors.white,
+        elevation: 10,
+        shadowColor: Colors.black26,
+        offset: const Offset(0, 46),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 262),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFFEEF0F3)),
+        ),
+        onSelected: (v) {
+          if (v == 'pin') ChangePinDialog.show(context);
+          if (v == 'out') onLogout();
+        },
+        itemBuilder: (_) => [
+          // Kichwa: jina la duka (haibonyezeki)
+          PopupMenuItem<String>(
+            enabled: false,
+            height: 64,
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+            child: Row(children: [
+              _box(AppIcons.store, C.blue, _blueSoft, size: 40, iconSize: 21),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        (shop?.name ?? '').isEmpty ? 'UMMU AYMAN OUTFITS' : shop!.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: C.text),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(shop?.phone ?? '', style: const TextStyle(fontSize: 12, color: C.muted)),
+                    ]),
+              ),
+            ]),
+          ),
+          const PopupMenuDivider(height: 1),
+          _item('pin', AppIcons.key, 'Badilisha PIN', C.blue, _blueSoft, chevron: true),
+          PopupMenuItem<String>(
+            enabled: false,
+            height: 1,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Container(height: 1, color: _line),
+          ),
+          _item('out', AppIcons.logOut, 'Toka', C.red, _redSoft, textColor: C.red),
+        ],
+      );
+
+  static Widget _box(String svg, Color fg, Color bg, {double size = 36, double iconSize = 19}) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(size * .28)),
+        alignment: Alignment.center,
+        child: AppIcon(svg, size: iconSize, color: fg),
+      );
+
+  PopupMenuItem<String> _item(String v, String icon, String t, Color fg, Color bg,
+          {bool chevron = false, Color textColor = C.text}) =>
+      PopupMenuItem<String>(
+        value: v,
+        height: 58,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(children: [
+          _box(icon, fg, bg),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(t,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: textColor)),
+          ),
+          if (chevron) const AppIcon(AppIcons.chevronRight, size: 18, color: Color(0xFF9CA3AF)),
         ]),
       );
 }

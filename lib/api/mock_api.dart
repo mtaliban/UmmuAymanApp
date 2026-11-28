@@ -1,3 +1,4 @@
+import 'dart:io' show File;
 import 'dart:math';
 
 import '../models/models.dart';
@@ -93,7 +94,8 @@ class MockApi extends Api {
 
   ReceiptItem _ri(String name, int qty, int price, [int disc = 0]) {
     final v = _vByName(name);
-    return ReceiptItem(variantId: v.id, name: v.name, qty: qty, price: price, discount: disc, buying: v.buying);
+    return ReceiptItem(
+        variantId: v.id, name: v.name, category: v.productName, qty: qty, price: price, discount: disc, buying: v.buying);
   }
 
   Receipt _makeReceipt(String name, String phone, List<ReceiptItem> items, DateTime at, [String location = '']) {
@@ -456,6 +458,24 @@ class MockApi extends Api {
   @override
   Future<List<String>> expenseNames() => _d(['Usafirishaji', 'Bando', 'Chakula', 'Umeme', 'Kodi ya fremu', 'Mfuko']);
 
+  /// Hakuna kupakua mapema kwa data za mfano.
+  @override
+  Future<void> prefetch(List<String> paths) async {}
+
+  /// S13 — kwa data za mfano: picha inaingiza mstari mmoja na gharama moja.
+  @override
+  Future<DailySheet> scanNotebook(String date, File image) async {
+    if (!image.existsSync()) throw ApiException('Picha si sahihi', 422);
+    final v = _allVariants.firstWhere((x) => x.qty > 0, orElse: () => _allVariants.first);
+    final d = DateTime.tryParse(date) ?? _today;
+    final key = iso(d);
+    final day = _daily.putIfAbsent(key, () => _Day([], [], null));
+    day.lines.add(SaleLine(variantId: v.id, name: v.name, qty: 1, selling: v.selling, buying: v.buying));
+    day.expenses.add(Expense(name: 'Usafiri', amount: 3000));
+    v.qty = v.qty > 0 ? v.qty - 1 : 0;
+    return daySheet(date);
+  }
+
   // ------------------------------------------------------------------ risiti
   @override
   Future<TodayReceipts> receipts(DateTime date) {
@@ -513,6 +533,8 @@ class MockApi extends Api {
         .map((it) => ReceiptItem(
               variantId: it.variantId,
               name: it.name,
+              // A2: category = jina la bidhaa kuu (product) ya aina hiyo.
+              category: it.variantId.isEmpty ? '' : _v(it.variantId).productName,
               qty: it.qty,
               price: it.price,
               discount: it.discount,
@@ -580,12 +602,14 @@ class MockApi extends Api {
   }
 
   List<RProduct> _byName(List<SaleLine> lines) {
-    final agg = <String, (int, int, int)>{};
+    final agg = <String, (int, int, int, int)>{};
     for (final l in lines) {
-      final p = agg[l.name] ?? (0, 0, 0);
-      agg[l.name] = (p.$1 + l.qty, p.$2 + l.sales, p.$3 + l.profit);
+      final p = agg[l.name] ?? (0, 0, 0, 0);
+      agg[l.name] = (p.$1 + l.qty, p.$2 + l.sales, p.$3 + l.capital, p.$4 + l.profit);
     }
-    return agg.entries.map((e) => RProduct(name: e.key, qty: e.value.$1, sales: e.value.$2, profit: e.value.$3)).toList()
+    return agg.entries
+        .map((e) => RProduct(name: e.key, qty: e.value.$1, sales: e.value.$2, capital: e.value.$3, profit: e.value.$4))
+        .toList()
       ..sort((a, b) => b.qty != a.qty ? b.qty.compareTo(a.qty) : b.sales.compareTo(a.sales));
   }
 
@@ -598,6 +622,49 @@ class MockApi extends Api {
       out.add(RUnsold(name: v.name, qty: v.qty, capital: v.qty * v.buying));
     }
     return out..sort((a, b) => b.capital.compareTo(a.capital));
+  }
+
+  /// Jina kamili la kipindi kidogo kwa PDF (R2–R7).
+  String _chunkName(String kind, DateTime a, DateTime b) {
+    if (kind == 'week') return '${daysSw[a.weekday - 1]} ${a.day}';
+    if (kind == 'month') {
+      return a.day == b.day
+          ? '${a.day} ${monthsShort[a.month - 1]}'
+          : '${a.day} – ${b.day} ${monthsShort[b.month - 1]}';
+    }
+    return monthsSw[a.month - 1];
+  }
+
+  /// Gharama zote kati ya tarehe (pamoja), kwa mpangilio wa tarehe.
+  List<RExpense> _expenseItems(DateTime a, DateTime b) {
+    final out = <RExpense>[];
+    final end = b.isAfter(_today) ? _today : b;
+    for (var d = a; !d.isAfter(end); d = d.add(const Duration(days: 1))) {
+      if (_same(d, _today)) {
+        for (final e in _daily[iso(d)]?.expenses ?? const <Expense>[]) {
+          out.add(RExpense(e.name.trim().isEmpty ? 'Gharama' : e.name.trim(), iso(d), e.amount));
+        }
+      } else if (!d.isAfter(_today)) {
+        final x = _history(d).exp;
+        if (x > 0) out.add(RExpense('Gharama za siku', iso(d), x));
+      }
+    }
+    return out;
+  }
+
+  /// Gharama zilizounganishwa kwa jina, kiasi kikubwa kwanza.
+  List<RExpenseGroup> _groupExpenses(List<RExpense> items) {
+    final g = <String, RExpenseGroup>{};
+    for (final e in items) {
+      final k = e.name.trim().toLowerCase();
+      final cur = g[k];
+      g[k] = cur == null
+          ? RExpenseGroup(e.name.trim(), 1, e.amount)
+          : RExpenseGroup(cur.name, cur.count + 1, cur.amount + e.amount);
+    }
+    final out = g.values.toList()
+      ..sort((x, y) => y.amount != x.amount ? y.amount.compareTo(x.amount) : x.name.compareTo(y.name));
+    return out;
   }
 
   Report _dayReport(DateTime d) {
@@ -617,6 +684,7 @@ class MockApi extends Api {
       unsold: const [],
       bars: const [],
       totalQty: products.fold(0, (a, p) => a + p.qty),
+      expenses: _expenseItems(d, d),
     );
   }
 
@@ -660,10 +728,20 @@ class MockApi extends Api {
 
     final bars = <RBar>[];
     for (final (key, lab, s0, e0) in chunks) {
+      final nm = _chunkName(period, s0, e0);
       if (s0.isAfter(_today)) {
-        bars.add(RBar(key: iso(key), label: lab));
+        bars.add(RBar(key: iso(key), label: lab, name: nm));
       } else {
-        bars.add(RBar(key: iso(key), label: lab, net: _sumRange(s0, e0).net));
+        final sm = _sumRange(s0, e0);
+        bars.add(RBar(
+          key: iso(key),
+          label: lab,
+          name: nm,
+          net: sm.net,
+          sales: sm.sales,
+          capital: sm.capital,
+          expenses: sm.expenses,
+        ));
       }
     }
 
@@ -672,6 +750,7 @@ class MockApi extends Api {
     final top = products.take(5).toList();
     final rest = products.where((p) => !top.contains(p)).toList()
       ..sort((x, y) => x.qty != y.qty ? x.qty.compareTo(y.qty) : x.sales.compareTo(y.sales));
+    final exps = _expenseItems(a, b);
 
     return Report(
       period: period,
@@ -688,6 +767,8 @@ class MockApi extends Api {
       unsold: _unsoldList(lines).take(20).toList(),
       bars: bars,
       totalQty: 0,
+      expenseList: exps,
+      expenseGroups: _groupExpenses(exps),
     );
   }
   // ------------------------------------------------------------------ stock (K0 – K4)
@@ -757,14 +838,64 @@ class MockApi extends Api {
   }
 
   @override
-  Future<StockProduct> editStockVariant(String variantId, {int? addQty, int? buying, int? selling}) {
+  Future<StockProduct> editStockVariant(String variantId, {int? qty, int? buying, int? selling}) {
     final v = _v(variantId);
-    if (addQty != null && addQty > 0) v.qty += addQty;
+    // K4: idadi mpya KAMILI — inabadilisha, haiongezwi.
+    if (qty != null) v.qty = qty;
     if (buying != null) v.buying = buying;
     if (selling != null) v.selling = selling;
     final p = _products.firstWhere((x) => x.variants.any((y) => y.id == v.id));
     return _d(_detailOf(p));
   }
+
+  @override
+  Future<StockProduct> deleteStockVariant(String variantId) {
+    final v = _v(variantId);
+    final p = _products.firstWhere((x) => x.variants.any((y) => y.id == v.id));
+    if (!p.hasTypes) throw ApiException('Futa bidhaa nzima', 400);
+    p.variants.removeWhere((x) => x.id == v.id);
+    return _d(_detailOf(p));
+  }
+
+  @override
+  Future<StockList> deleteStockProduct(String productId) {
+    final p = _prod(productId);
+    _products.remove(p);
+    return stock();
+  }
+
+  @override
+  Future<CalendarMonth> calendar(String month) async {
+    final t = _today;
+    final parts = month.split('-');
+    final y = int.tryParse(parts.first) ?? t.year;
+    final m = parts.length > 1 ? int.tryParse(parts[1]) ?? t.month : t.month;
+    if (y > t.year || (y == t.year && m > t.month)) throw ApiException('Huwezi kuchagua mwezi ujao', 400);
+    final start = DateTime(y, m, 1);
+    final end = DateTime(y, m + 1, 0);
+    final days = <String>{};
+    for (var d = start; !d.isAfter(end); d = d.add(const Duration(days: 1))) {
+      if (_allLines(d).isNotEmpty || _expenses(d) > 0) days.add(iso(d));
+    }
+    var first = '';
+    for (var i = 1; i <= 400; i++) {
+      final d = t.subtract(Duration(days: i));
+      if (_allLines(d).isNotEmpty || _expenses(d) > 0) {
+        first = iso(d);
+        break;
+      }
+    }
+    return _d(CalendarMonth(
+      month: '${y.toString().padLeft(4, '0')}-${m.toString().padLeft(2, '0')}',
+      label: labelOf(y, m),
+      today: iso(t),
+      days: days,
+      hasPrev: first.isNotEmpty && first.compareTo(iso(start)) < 0,
+      hasNext: y < t.year || (y == t.year && m < t.month),
+    ));
+  }
+
+  String labelOf(int y, int m) => '${monthsSw[m - 1]} $y';
 
 }
 

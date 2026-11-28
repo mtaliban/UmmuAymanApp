@@ -1,15 +1,21 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../api/api.dart';
+import '../api/live.dart';
 import '../models/models.dart';
 import '../services/day_pdf.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/home_bus.dart';
+import '../utils/tab_aware.dart';
 import '../widgets/app_icons.dart';
 import '../widgets/app_nav.dart';
+import '../widgets/day_picker_dialog.dart';
+import '../widgets/offline_note.dart';
 import '../widgets/sale_card.dart';
 import '../widgets/table.dart';
 import '../widgets/ui.dart';
@@ -33,11 +39,11 @@ class SalesScreen extends StatefulWidget {
 
 enum _Tab { bidhaa, gharama }
 
-class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
+class _SalesState extends State<SalesScreen> with WidgetsBindingObserver implements TabAware {
   final _scroll = ScrollController();
   final _winKey = GlobalKey(), _totKey = GlobalKey(), _expKey = GlobalKey();
   late String _day = widget.date ?? todayIso();
-  bool get _isToday => widget.date == null;
+  bool get _isToday => _day == todayIso();
 
   DailySheet? _d;
   List<Variant> _stock = [];
@@ -47,6 +53,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
 
   bool _open = false, _busy = false, _pdfBusy = false;
   Timer? _midnight;
+  StreamSubscription<void>? _live;
   _Tab _tab = _Tab.bidhaa;
   SaleLine? _editLine;
   Expense? _editExp;
@@ -67,6 +74,10 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _load();
     _scheduleMidnight();
+    // Data mpya imefika (cache ilionyeshwa kwanza) → ijipakie.
+    _live = Live.refresh.listen((_) {
+      if (mounted) _load();
+    });
     Api.i.shop().then((s) {
       if (mounted) setState(() => _shop = s);
     }).catchError((_) {});
@@ -75,6 +86,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _live?.cancel();
     _midnight?.cancel();
     _scroll.dispose();
     for (final c in [_q, _qty, _price, _buy, _eName, _eAmt]) {
@@ -90,13 +102,33 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s != AppLifecycleState.resumed) return;
-    if (_isToday && todayIso() != _day) {
-      _close();
-      setState(() {
-        _day = todayIso();
-        _d = null;
-      });
+    if (widget.date == null && _day != todayIso()) {
+      _newDay();
+      return;
     }
+    _load();
+    _scheduleMidnight();
+  }
+
+  /// Shell imefungua tab ya Mauzo tena: siku ya nyuma inarudi leo.
+  @override
+  void onTabShown() {
+    if (widget.date == null && _day != todayIso()) {
+      _newDay();
+    } else {
+      _load();
+    }
+  }
+
+  /// Rudi kwenye leo: funga dirisha, ukurasa tupu, pakia upya.
+  void _newDay() {
+    _close();
+    if (!mounted) return;
+    setState(() {
+      _day = todayIso();
+      _d = null;
+      _loading = true;
+    });
     _load();
     _scheduleMidnight();
   }
@@ -160,7 +192,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
   bool get _saved => _d?.savedAt != null;
   bool get _hasLines => (_d?.lines.isNotEmpty ?? false) || (_d?.receiptLines.isNotEmpty ?? false);
   bool get _hasExp => _d?.expenses.isNotEmpty ?? false;
-  bool get _filled => !_open && !_saved && (_hasLines || _hasExp);
+  bool get _filled => !_open && (_hasLines || _hasExp);
 
   List<Variant> get _matches {
     final q = _q.text.trim().toLowerCase();
@@ -188,7 +220,6 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
 
   // ------------------------------------------------------------ vitendo
   void _openAdd(_Tab tab) {
-    if (_saved) return;
     setState(() {
       _open = true;
       _tab = tab;
@@ -201,8 +232,61 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
     _keepAbove(target: tab == _Tab.gharama ? _expKey : null);
   }
 
-  /// Kitufe cha +: fomu inafunguka moja kwa moja kwenye tabo ya Bidhaa.
-  void _addProduct() => _openAdd(_Tab.bidhaa);
+  /// Kitufe cha +: dirisha dogo “Ongeza” — Andika mwenyewe · Piga picha daftari (D1).
+  Future<void> _plus() async {
+    final c = await showDialog<String>(
+      context: context,
+      barrierColor: const Color(0x73111827),
+      builder: (_) => const AddChoiceDialog(),
+    );
+    if (!mounted) return;
+    if (c == 'write') await _addProduct();
+    if (c == 'scan') await _scan();
+  }
+
+  /// Fomu ya kuandika mwenyewe: inafunguka moja kwa moja kwenye tabo ya Bidhaa.
+  /// Siku iliyohifadhiwa inafunguliwa yenyewe (S7) — hakuna kitufe cha Hariri.
+  Future<void> _addProduct() async {
+    await _ensureOpen();
+    if (!mounted || !_openAllowed) return;
+    _openAdd(_Tab.bidhaa);
+  }
+
+  /// D2–D4: kamera → “Inasoma daftari…” → kadi zinajazwa zenyewe.
+  Future<void> _scan() async {
+    final XFile? x;
+    try {
+      x = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 2000, imageQuality: 85);
+    } catch (_) {
+      if (mounted) showErrorDialog(context, 'Kamera haipatikani');
+      return;
+    }
+    if (x == null || !mounted) return;
+    await _ensureOpen(); // siku iliyohifadhiwa inafunguliwa kwanza (S7)
+    if (!mounted) return;
+    final err = ValueNotifier<String?>(null);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black26,
+      builder: (_) => ReadingDialog(error: err),
+    );
+    try {
+      final d = await Api.i.scanNotebook(_day, File(x.path));
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      setState(() => _d = d);
+      HomeBus.refresh();
+    } catch (e) {
+      err.value = e is ApiException ? e.message : 'Haikusomeka — piga picha tena';
+      await Future.delayed(const Duration(seconds: 3));
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+
+  /// Ukurasa umefunguliwa kwa kurekebisha — hii inazuia kuandika kama
+  /// ufunguzi wa siku ulishindikana.
+  bool get _openAllowed => !_saved;
 
   /// Tabo za fomu: kubonyeza neno “Gharama” kunabadilisha fomu ya gharama.
   void _switchTab(_Tab tab) {
@@ -228,7 +312,9 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
         if (mounted && _open) f.requestFocus();
       });
 
-  void _openEditLine(SaleLine l) {
+  Future<void> _openEditLine(SaleLine l) async {
+    await _ensureOpen();
+    if (!mounted || !_openAllowed) return;
     setState(() {
       _open = true;
       _editLine = l;
@@ -244,7 +330,9 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
     _keepAbove();
   }
 
-  void _openEditExp(Expense e) {
+  Future<void> _openEditExp(Expense e) async {
+    await _ensureOpen();
+    if (!mounted || !_openAllowed) return;
     setState(() {
       _open = true;
       _editExp = e;
@@ -376,7 +464,38 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _closeDay() => _run(() => Api.i.closeDay(_day));
-  Future<void> _reopen() => _run(() => Api.i.reopenDay(_day));
+
+  /// Siku iliyohifadhiwa inafunguliwa yenyewe kabla ya kurekebisha kuongeza (S7).
+  Future<void> _ensureOpen() async {
+    if (!_saved) return;
+    try {
+      final d = await Api.i.reopenDay(_day);
+      if (mounted) setState(() => _d = d);
+      HomeBus.refresh();
+    } on ApiException catch (e) {
+      if (e.status == 401) {
+        _toPin();
+        return;
+      }
+      if (mounted) showErrorDialog(context, e.message);
+    } catch (_) {
+      if (mounted) showErrorDialog(context, 'Hakuna mtandao — jaribu tena');
+    }
+  }
+
+  /// Tarehe ▾ → kalenda (N2); siku iliyochaguliwa inaonekana papo hapo.
+  Future<void> _pickDay() async {
+    final d = await DayPickerDialog.show(context, _day);
+    if (!mounted || d == null || d == _day) return;
+    _close();
+    setState(() {
+      _day = d;
+      _d = null;
+      _loading = true;
+    });
+    _load();
+    _scheduleMidnight();
+  }
 
   Future<void> _openHistory() async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HistoryScreen()));
@@ -460,32 +579,27 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final d = _d;
     final when = DateTime.parse(_day);
-    final title = _isToday ? 'Mauzo ya leo' : dateShortDay(when);
-    final sub = _isToday
-        ? (_saved ? '${dayMonth(when)} · imehifadhiwa ${hhmm(d!.savedAt!)}' : dateLong(when))
-        : (_saved ? 'Historia · imehifadhiwa' : 'Historia');
+    final title = _isToday ? 'Mauzo ya leo' : 'Mauzo ya ${weekdayName(when)}';
 
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: pageBar(
         title,
-        subtitle: sub,
+        // Tarehe ni kitufe cha bluu hafifu — gusa ukague siku nyingine.
+        subtitleWidget: _dateChip(when),
         light: _isToday,
-        // Historia / siku ya historia: kurudi kando ya jina, kila kitu kimeshuka.
-        flatBack: !_isToday,
-        // Siku ya historia imehifadhiwa: hakuna vitufe kichwani, kama kwenye muundo.
-        action: !_isToday
-            ? null
-            : Row(mainAxisSize: MainAxisSize.min, children: [
-                _IconBtn(svg: AppIcons.history, onTap: _openHistory),
-                const SizedBox(width: 8),
-                if (_saved)
-                  SmallButton('Hariri', color: C.text2, borderColor: C.faint, height: 34, onTap: _busy ? null : _reopen)
-                else
-                  _IconBtn(icon: Icons.add_rounded, filled: true, onTap: _busy ? null : _addProduct),
-              ]),
+        // Siku ya historia kutoka Historia: kurudi kando ya jina.
+        flatBack: widget.date != null,
+        // Historia (tab tu) · + — hakuna kitufe cha Hariri.
+        action: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (widget.date == null) ...[
+            _IconBtn(svg: AppIcons.history, onTap: _openHistory),
+            const SizedBox(width: 8),
+          ],
+          _IconBtn(icon: Icons.add_rounded, filled: true, onTap: _busy ? null : _plus),
+        ]),
       ),
-      bottomNavigationBar: _isToday ? null : const AppNav(index: 1),
+      bottomNavigationBar: widget.date == null ? null : const AppNav(index: 1),
       body: _loading
           ? const SizedBox.expand()
           : _loadError != null
@@ -498,6 +612,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
                       controller: _scroll,
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
                       children: [
+                        const OfflineNote(padding: EdgeInsets.only(bottom: 10)),
                         ..._cards(d!),
                         if (_hasLines) _SumCard(key: _totKey, qty: d.qty, sales: d.totals.sales, profit: d.totals.productProfit),
                         // Gharama zilizoandikwa: jedwali lile lile la Nyumbani —
@@ -529,6 +644,26 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver {
                   if (!_open && (_hasLines || _hasExp)) _actions(),
                   if (_open) _window(),
                 ]),
+    );
+  }
+
+  /// Kitufe cha tarehe: 📅 Jumatano, 25 Nov 2026 ▾ (N1, N3, N6).
+  Widget _dateChip(DateTime when) {
+    final txt = _isToday ? dateLong(when) : '${when.day} ${monthShort(when)} ${when.year}';
+    return InkWell(
+      onTap: _open ? null : _pickDay,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 3, 6, 3),
+        decoration: BoxDecoration(color: C.blue2, borderRadius: BorderRadius.circular(8)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const AppIcon(AppIcons.calendar, size: 15, color: C.blue),
+          const SizedBox(width: 5),
+          Text(txt, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.blue)),
+          const SizedBox(width: 2),
+          const AppIcon(AppIcons.chevronDown, size: 15, color: C.blue),
+        ]),
+      ),
     );
   }
 
@@ -1026,4 +1161,88 @@ class _WinField extends StatelessWidget {
           : box(_size),
     );
   }
+}
+
+// ======================================================================= D1–D3
+
+/// D1 — dirisha dogo “Ongeza” ndani ya +: Andika mwenyewe · Piga picha daftari.
+class AddChoiceDialog extends StatelessWidget {
+  const AddChoiceDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Ongeza', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            _opt(context, AppIcons.pencil, 'Andika mwenyewe', 'write'),
+            const SizedBox(height: 10),
+            _opt(context, AppIcons.camera, 'Piga picha daftari', 'scan'),
+          ]),
+        ),
+      );
+
+  Widget _opt(BuildContext c, String icon, String t, String v) => InkWell(
+        onTap: () => Navigator.pop(c, v),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            border: Border.all(color: const Color(0xFFE5E7EB)),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(children: [
+            AppIcon(icon, size: 20, color: C.text),
+            const SizedBox(width: 14),
+            Text(t, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+      );
+}
+
+/// D3 — “Inasoma daftari…” peke yake katikati; kosa ni neno jekundu tu.
+class ReadingDialog extends StatelessWidget {
+  final ValueNotifier<String?> error;
+  const ReadingDialog({super.key, required this.error});
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        child: Dialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 60),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+            child: ValueListenableBuilder<String?>(
+              valueListenable: error,
+              builder: (_, err, __) => Column(mainAxisSize: MainAxisSize.min, children: [
+                if (err == null) ...[
+                  const SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: C.blue,
+                      backgroundColor: Color(0xFFE0F2FE),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Inasoma daftari…',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                ] else
+                  Text(err,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 14.5, color: C.red)),
+              ]),
+            ),
+          ),
+        ),
+      );
 }

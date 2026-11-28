@@ -83,6 +83,37 @@ String waPhone(String phone) {
   return p;
 }
 
+/// Label ya kipindi cha Ripoti — inahesabiwa na app (haitegemei server):
+/// "Jumatano, 25 Nov 2026" · "22 – 28 Novemba 2026" · "Novemba 2026" · "2026".
+String periodLabel(String period, DateTime d) {
+  switch (period) {
+    case 'day':
+      return dateLong(d);
+    case 'week':
+      final a = d.subtract(Duration(days: d.weekday % 7)); // Jumapili
+      final b = a.add(const Duration(days: 6));
+      return a.month == b.month
+          ? '${a.day} – ${b.day} ${monthsSw[b.month - 1]} ${b.year}'
+          : '${a.day} ${monthsShort[a.month - 1]} – ${b.day} ${monthsShort[b.month - 1]} ${b.year}';
+    case 'month':
+      return '${monthsSw[d.month - 1]} ${d.year}';
+    default:
+      return '${d.year}';
+  }
+}
+
+/// "Ijumaa"
+String weekdayName(DateTime d) => daysSw[d.weekday - 1];
+
+/// "Nov"
+String monthShort(DateTime d) => monthsShort[d.month - 1];
+
+/// "Novemba 2026"
+String monthLabel(DateTime d) => '${monthsSw[d.month - 1]} ${d.year}';
+
+/// "2026-11-20" (jina la pili la [iso])
+String isoDate(DateTime d) => iso(d);
+
 /// Kutafuta kwa maneno ya mwanzo: "aba ny" -> "Abaya nyeusi"
 bool nameMatches(String name, String query) {
   final q = query.toLowerCase().trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);

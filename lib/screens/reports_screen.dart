@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/live.dart';
 import '../models/models.dart';
 import '../services/report_pdf.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/app_icons.dart';
+import '../widgets/offline_note.dart';
 import '../widgets/ui.dart';
 
 /// RIPOTI — vipindi 4: SIKU · WIKI · MWEZI · MWAKA
@@ -70,15 +73,45 @@ class _ReportsScreenState extends State<ReportsScreen> {
   DateTime _d = dayOnly(DateTime.now());
   late Future<Report> _f = _fetch();
   bool _busy = false;
+  StreamSubscription<void>? _live;
+
+  @override
+  void initState() {
+    super.initState();
+    _live = Live.refresh.listen((_) => _reload());
+  }
+
+  @override
+  void dispose() {
+    _live?.cancel();
+    super.dispose();
+  }
 
   Future<Report> _fetch() => Api.i.report(_periods[_tab], _d);
 
   void _reload() => setState(() => _f = _fetch());
 
+  /// Kipindi kinachofuata kipo? (hesabu ya tarehe, bila server)
+  bool _canNextLocal() {
+    final t = dayOnly(DateTime.now());
+    switch (_tab) {
+      case 0:
+        return dayOnly(_d).isBefore(t);
+      case 1:
+        final a = _d.subtract(Duration(days: _d.weekday % 7));
+        return a.add(const Duration(days: 6)).isBefore(t);
+      case 2:
+        return DateTime(_d.year, _d.month + 1, 0).isBefore(t);
+      default:
+        return _d.year < t.year;
+    }
+  }
+
   void _go(int i) {
     setState(() {
       _tab = i;
       _d = dayOnly(DateTime.now());
+      // Data ya tab iliyopita isionekane chini ya tab mpya.
       _f = _fetch();
     });
   }
@@ -127,6 +160,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return Scaffold(
       appBar: pageBar('Ripoti', subtitle: 'Siku · wiki · mwezi · mwaka', drop: true),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 120), children: [
+        const OfflineNote(),
         Segmented(items: _tabs, index: _tab, onChanged: _go),
         FutureBuilder<Report>(
           future: _f,
@@ -138,9 +172,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(2, 10, 2, 12),
                 child: _PeriodNav(
-                  label: r?.label ?? '',
-                  prev: r?.hasPrev ?? false,
-                  next: r?.hasNext ?? false,
+                  // Label inahesabiwa na app — inaonekana mara moja, hata bila mtandao.
+                  label: periodLabel(_periods[_tab], _d),
+                  prev: r?.hasPrev ?? true,
+                  next: r?.hasNext ?? _canNextLocal(),
                   onPrev: () => _shift(-1),
                   onNext: () => _shift(1),
                 ),
@@ -148,7 +183,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               if (error)
                 Padding(padding: const EdgeInsets.only(top: 24), child: ErrorView(s.error!, onRetry: _reload))
               else if (r == null || waiting)
-                const SizedBox(height: 80)
+                const Padding(padding: EdgeInsets.only(top: 40), child: Loading())
               else
                 _Body(r: r, busy: _busy, onBarTap: r.isDay ? null : _openBar, onPdf: (share) => _pdf(r, share: share)),
             ]);

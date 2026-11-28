@@ -5,9 +5,12 @@ import '../api/api.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../utils/home_bus.dart';
 import '../widgets/app_icons.dart';
 import '../widgets/app_nav.dart';
+import '../widgets/swipe_to_delete.dart';
 import '../widgets/ui.dart';
+import '../widgets/undo_delete.dart';
 
 /// UKURASA WA BIDHAA (K1 · S04, S05, S07–S09, S12, S13)
 ///  - Kichwa: ← · jina · "aina 4" / "haina aina" · + Aina (kama ina aina)
@@ -23,7 +26,7 @@ class ProductScreen extends StatefulWidget {
   State<ProductScreen> createState() => _ProductScreenState();
 }
 
-class _ProductScreenState extends State<ProductScreen> {
+class _ProductScreenState extends State<ProductScreen> with UndoDelete {
   late StockProduct? _p = widget.initial;
   Object? _error;
   String? _hl;
@@ -59,9 +62,24 @@ class _ProductScreenState extends State<ProductScreen> {
 
   @override
   void dispose() {
+    flushDelete(); // ukiondoka ukurasani → kilichosubiri kufutwa kinafutwa sasa
     _list.dispose();
     super.dispose();
   }
+
+  /// Aina zinazoonekana = zilizopo − zilizofichwa (zinasubiri kufutwa).
+  List<StockVariant> get _vs => (_p?.variants ?? const <StockVariant>[]).where((v) => !hidden.contains(v.id)).toList();
+  int get _sQty => _vs.fold(0, (a, v) => a + (v.qty < 0 ? 0 : v.qty));
+  int get _sCap => _vs.fold(0, (a, v) => a + (v.qty < 0 ? 0 : v.qty) * v.buying);
+  int get _sProf => _vs.fold(0, (a, v) => a + (v.qty < 0 ? 0 : v.qty) * (v.selling - v.buying));
+
+  /// Kufuta aina moja tu (K5).
+  void _deleteVariant(StockVariant v) => softDelete<StockProduct>(
+        id: v.id,
+        text: '${v.name} imefutwa',
+        api: () => Api.i.deleteStockVariant(v.id),
+        onDone: (np) => _p = np,
+      );
 
   /// Fomu ilipimwa upya (kibodi, hitilafu, nafasi iliyobaki): sasisha padding.
   void _measureForm(Size s) {
@@ -123,6 +141,7 @@ class _ProductScreenState extends State<ProductScreen> {
     if (np == null) return;
     setState(() => _p = np);
     _mark(v.id);
+    HomeBus.refresh(); // K4 imebadilisha stock — Nyumbani ipakie upya
   }
 
   @override
@@ -131,7 +150,7 @@ class _ProductScreenState extends State<ProductScreen> {
     return Scaffold(
       appBar: pageBar(
         p?.name ?? '',
-        subtitle: p == null ? null : (p.hasVariants ? 'aina ${p.variants.length}' : 'haina aina'),
+        subtitle: p == null ? null : (p.hasVariants ? 'aina ${_vs.length}' : 'haina aina'),
         // Kurudi mraba 42 kando ya jina 24, kila kitu kimeshuka 44px.
         flatBack: true,
         // Kitufe chenye maandishi: "+ Aina" (outline ya accent, 40 juu).
@@ -147,7 +166,7 @@ class _ProductScreenState extends State<ProductScreen> {
   }
 
   Widget _body(StockProduct p) {
-    final empty = p.hasVariants && p.variants.isEmpty;
+    final empty = p.hasVariants && _vs.isEmpty;
     return LayoutBuilder(builder: (context, cons) {
       // Fomu ina urefu wa nafasi iliyobaki (ukiachia kibodi), hivyo haikatwi.
       final maxForm = (cons.maxHeight - 24).clamp(140.0, 640.0);
@@ -160,17 +179,23 @@ class _ProductScreenState extends State<ProductScreen> {
           controller: _list,
           padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
           children: [
-            _ThreeStat(qty: p.qty, capital: p.capital, profit: p.profitIfSold),
+            _ThreeStat(qty: _sQty, capital: _sCap, profit: _sProf),
             SectionTitle(p.hasVariants ? 'Aina' : 'Taarifa',
                 trailing: p.hasVariants ? '${p.variants.length}' : null, padding: const EdgeInsets.fromLTRB(2, 18, 2, 10)),
             // S07: bidhaa yenye aina lakini bado tupu
             if (empty && !_adding) const _NoVariants(),
-            for (final (i, v) in p.variants.indexed) ...[
-              _VariantCard(v, rank: i + 1, highlight: v.id == _hl || v.id == _selected, onTap: () => _edit(v)),
+            for (final (i, v) in _vs.indexed) ...[
+              SwipeToDelete(
+                // Bidhaa isiyo na aina: kadi yake haisukumwi (inafutwa kwenye Stock).
+                enabled: p.hasVariants && _selected == null && !_adding,
+                onDeleted: () => _deleteVariant(v),
+                child: _VariantCard(v, rank: i + 1, highlight: v.id == _hl || v.id == _selected || v.id == restoredId, onTap: () => _edit(v)),
+              ),
               const SizedBox(height: 8),
             ],
           ],
         ),
+        undoBar(),
         // Fomu inakaa chini juu ya menyu, sawa na Mauzo — hivyo ulichoongeza
         // kinaonekana kikiongezeka kwenye orodha badala ya kufichwa.
         // Scaffold inapunguza ukurasa kwa urefu wa keyboard, hivyo "bottom: 10"
@@ -299,34 +324,37 @@ class _EditVariantDialog extends StatefulWidget {
 }
 
 class _EditVariantDialogState extends State<_EditVariantDialog> {
-  final _add = TextEditingController();
+  /// Idadi tayari ina idadi iliyopo SASA, na imechaguliwa yote:
+  /// ukiandika 1 inachukua nafasi ya 9 (idadi inabadilishwa, haiongezwi).
+  late final _qty = TextEditingController(text: '${widget.v.qty}');
   late final _buy = TextEditingController(text: money(widget.v.buying));
   late final _sell = TextEditingController(text: money(widget.v.selling));
-  final _fAdd = FocusNode(), _fBuy = FocusNode(), _fSell = FocusNode();
+  final _fQty = FocusNode(), _fBuy = FocusNode(), _fSell = FocusNode();
   bool _busy = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _qty.selection = TextSelection(baseOffset: 0, extentOffset: _qty.text.length);
     // Kisanduku kikiguswa, dirisha linajisogeza hadi kionekane juu ya kibodi.
-    for (final f in [_fAdd, _fBuy, _fSell]) {
+    for (final f in [_fQty, _fBuy, _fSell]) {
       f.addListener(() => keepFieldInView(f));
     }
   }
 
-  /// Hifadhi inawaka tu ikiwa kuna kilichobadilika (idadi ≠ 0 au bei mpya).
+  /// Hifadhi inawaka tu kama kimoja kati ya Idadi, Buying au Selling kimebadilika.
   bool get _changed {
-    if (_busy) return false;
-    final add = parseMoney(_add.text), b = parseMoney(_buy.text), s = parseMoney(_sell.text);
-    return s >= 1 && (add > 0 || b != widget.v.buying || s != widget.v.selling);
+    if (_busy || _qty.text.isEmpty) return false;
+    final q = parseMoney(_qty.text), b = parseMoney(_buy.text), s = parseMoney(_sell.text);
+    return s >= 1 && (q != widget.v.qty || b != widget.v.buying || s != widget.v.selling);
   }
 
   Future<void> _save() async {
     final v = widget.v;
-    final add = parseMoney(_add.text), b = parseMoney(_buy.text), s = parseMoney(_sell.text);
-    if (add == 0 && b == v.buying && s == v.selling) {
-      Navigator.pop(context);
+    final q = parseMoney(_qty.text), b = parseMoney(_buy.text), s = parseMoney(_sell.text);
+    if (_qty.text.isEmpty) {
+      setState(() => _error = 'Jaza idadi');
       return;
     }
     if (s < 1) {
@@ -338,7 +366,8 @@ class _EditVariantDialogState extends State<_EditVariantDialog> {
       _error = null;
     });
     try {
-      final np = await Api.i.editStockVariant(v.id, addQty: add, buying: b != v.buying ? b : null, selling: s != v.selling ? s : null);
+      // K4: qty ni idadi mpya KAMILI; tunatuma vilivyobadilika tu.
+      final np = await Api.i.editStockVariant(v.id, qty: q != v.qty ? q : null, buying: b != v.buying ? b : null, selling: s != v.selling ? s : null);
       if (mounted) Navigator.pop(context, np);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -349,31 +378,48 @@ class _EditVariantDialogState extends State<_EditVariantDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final will = widget.v.qty + parseMoney(_add.text);
+    final v = widget.v;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        EntryHeader(widget.v.name),
+        EntryHeader(v.name),
         const SizedBox(height: 4),
-        Text('Zipo ${widget.v.qty}', style: const TextStyle(fontSize: 11.5, color: C.muted)),
+        Text('Zipo sasa ${v.qty}', style: const TextStyle(fontSize: 11.5, color: C.muted)),
         const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          DialogField(label: 'Ongeza idadi', controller: _add, focus: _fAdd, number: true, hint: '0', width: 84, align: TextAlign.center, autofocus: true, onChanged: (_) => setState(() {}), onSubmitted: (_) => _fBuy.requestFocus()),
+          DialogField(
+              label: 'Idadi',
+              controller: _qty,
+              focus: _fQty,
+              number: true,
+              width: 84,
+              align: TextAlign.center,
+              autofocus: true,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _fBuy.requestFocus()),
           const SizedBox(width: 8),
-          DialogField(label: 'Buying', controller: _buy, focus: _fBuy, money: true, width: 86, align: TextAlign.center, onChanged: (_) => setState(() {}), onSubmitted: (_) => _fSell.requestFocus()),
+          DialogField(
+              label: 'Buying',
+              controller: _buy,
+              focus: _fBuy,
+              money: true,
+              width: 86,
+              align: TextAlign.center,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _fSell.requestFocus()),
           const SizedBox(width: 8),
-          DialogField(label: 'Selling', controller: _sell, focus: _fSell, money: true, width: 86, align: TextAlign.center, onChanged: (_) => setState(() {}), onSubmitted: (_) => _save()),
+          DialogField(
+              label: 'Selling',
+              controller: _sell,
+              focus: _fSell,
+              money: true,
+              width: 86,
+              align: TextAlign.center,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _save()),
         ]),
         const SizedBox(height: 10),
-        Row(children: [
-          Expanded(
-            child: Text.rich(TextSpan(style: const TextStyle(fontSize: 12.5, color: C.muted), children: [
-              const TextSpan(text: 'Zitakuwa '),
-              TextSpan(text: '$will', style: const TextStyle(color: C.text, fontWeight: FontWeight.w700, fontFeatures: tabular)),
-            ])),
-          ),
-          PrimaryButton('Hifadhi', busy: _busy, onTap: _changed ? _save : null),
-        ]),
+        Align(alignment: Alignment.centerRight, child: PrimaryButton('Hifadhi', busy: _busy, onTap: _changed ? _save : null)),
         if (_error != null) ErrorText(_error!),
       ]),
     );

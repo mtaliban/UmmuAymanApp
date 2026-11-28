@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/live.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/app_icons.dart';
 import '../widgets/app_nav.dart';
+import '../widgets/offline_note.dart';
 import '../widgets/ui.dart';
 import 'sales_screen.dart';
 
@@ -22,6 +26,7 @@ class _HistoryState extends State<HistoryScreen> {
   String? _next;
   bool _loading = false, _first = true;
   Object? _error;
+  StreamSubscription<void>? _live;
   final _sc = ScrollController();
 
   /// Miezi iliyofunguliwa kwa mkono (ya zamani hufungwa; ya sasa hufunguka).
@@ -33,11 +38,15 @@ class _HistoryState extends State<HistoryScreen> {
     _sc.addListener(() {
       if (_sc.position.extentAfter < 300) _more();
     });
+    _live = Live.refresh.listen((_) {
+      if (mounted) _more();
+    });
     _more();
   }
 
   @override
   void dispose() {
+    _live?.cancel();
     _sc.dispose();
     super.dispose();
   }
@@ -84,16 +93,22 @@ class _HistoryState extends State<HistoryScreen> {
         backgroundColor: Colors.white,
         appBar: pageBar('Historia', subtitle: 'Mauzo ya siku zilizopita', flatBack: true),
         bottomNavigationBar: const AppNav(index: 1),
-        body: _first
-            ? const SizedBox.expand()
-            : _error != null
-                ? ErrorView(_error!, onRetry: () {
-                    setState(() => _error = null);
-                    _more();
-                  })
-                : _months.isEmpty
-                    ? const Center(child: _NoHistory())
-                    : _list(),
+        // Kamwe si ukurasa mweupe: vidoti → data (cache au server) → kosa.
+        body: Column(children: [
+          const OfflineNote(),
+          Expanded(
+            child: _first && _months.isEmpty && _error == null
+                ? const Loading()
+                : _error != null
+                    ? ErrorView(_error!, onRetry: () {
+                        setState(() => _error = null);
+                        _more();
+                      })
+                    : _months.isEmpty
+                        ? const Center(child: _NoHistory())
+                        : _list(),
+          ),
+        ]),
       );
 
   Widget _list() {

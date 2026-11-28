@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show File;
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,6 +8,8 @@ import '../config.dart';
 import '../models/models.dart';
 import '../utils/format.dart';
 import 'cache.dart';
+import 'disk_cache.dart';
+import 'live.dart';
 import 'mock_api.dart';
 
 class ApiException implements Exception {
@@ -31,6 +34,9 @@ abstract class Api {
   Future<Shop> shop();
   Future<void> registerDevice(String fcmToken, String platform);
 
+  /// Kupakua cache mapema (kimya kimya) — Nyumbani, Mauzo, Stock, Historia…
+  Future<void> prefetch(List<String> paths);
+
   // Nyumbani — API moja tu: GET /home
   Future<HomeData> home();
   Future<HomeData?> lastHome(); // kumbukumbu ya mwisho (bila mtandao)
@@ -44,12 +50,17 @@ abstract class Api {
   Future<Variant> updateVariant(String id, {int addQty = 0, int? buying, int? selling, String? name});
   Future<void> deleteVariant(String id);
 
-  // Stock — K0–K4 (hakuna kufuta)
+  // Stock — K0–K6
   Future<StockList> stock(); // K0 GET /stock
   Future<StockProduct> stockProduct(String id); // K1 GET /stock/products/{id}
   Future<StockProduct> addStockProduct({required String name, required bool hasVariants, int? qty, int? buying, int? selling}); // K2
   Future<StockProduct> addStockVariant(String productId, {required String name, required int qty, required int buying, required int selling}); // K3
-  Future<StockProduct> editStockVariant(String variantId, {int? addQty, int? buying, int? selling}); // K4
+
+  /// K4 — `qty` ni idadi mpya KAMILI (inabadilisha, haiongezwi).
+  Future<StockProduct> editStockVariant(String variantId, {int? qty, int? buying, int? selling});
+  Future<StockProduct> deleteStockVariant(String variantId); // K5 DELETE /stock/variants/{id}
+  Future<StockList> deleteStockProduct(String productId); // K6 DELETE /stock/products/{id}
+  Future<CalendarMonth> calendar(String month); // S12 GET /daily/calendar?month=YYYY-MM
 
   // Mauzo ya leo / siku ya Historia
   Future<DailySheet> daily(DateTime date); // S1 GET /daily/{date}
@@ -60,6 +71,7 @@ abstract class Api {
   Future<DailySheet> addExpense(String date, String name, int amount); // S4
   Future<DailySheet> updateExpense(String date, String id, {String? name, int? amount}); // S5
   Future<DailySheet> closeDay(String date); // S6 Hifadhi
+  Future<DailySheet> scanNotebook(String date, File image); // S13 POST /daily/{date}/scan
   Future<DailySheet> reopenDay(String date); // S7 Hariri
   Future<History> history({String? before}); // S8
   Future<List<String>> expenseNames();
@@ -76,6 +88,9 @@ abstract class Api {
   Future<Report> report(String period, DateTime date);
 }
 
+/// Kila ombi lina sekunde 12 pekee; ikipita ni sawa na “hakuna mtandao”.
+const _kTimeout = Duration(seconds: 12);
+
 class HttpApi extends Api {
   String? _token;
 
@@ -91,45 +106,79 @@ class HttpApi extends Api {
   /// zilizopo hata bila mtandao.
   final Map<String, Future<dynamic>> _inflight = {};
 
-  Future<dynamic> _send(String method, String path, {Object? body, Map<String, String>? query}) async {
+  /// Jibu la mwisho kutoka server — linatumika papo hapo bila kuandika tena.
+  final Map<String, ({dynamic data, DateTime at})> _fresh = {};
+
+  /// GET: **cache kwanza** (papo hapo) kisha sasisho la kimya kimya.
+  /// Hakuna ukurasa mweupe: mtandao ukikosekana, data ya mwisho inabaki na
+  /// [Live.offline] inawekwa ili ukurasa uandike “Bila mtandao · ya saa …”.
+  Future<dynamic> _send(String method, String path,
+      {Object? body, Map<String, String>? query, bool force = false}) async {
     final t = await _getToken();
     final uri = Uri.parse('$kBaseUrl$path').replace(queryParameters: query);
-    final get = method == 'GET';
-    final key = get ? (uri.query.isEmpty ? uri.path : '${uri.path}?${uri.query}') : '';
+    if (method != 'GET') return _load(method, uri, t, body, null);
 
-    if (get) {
-      final hit = await ApiCache.read(key);
-      if (hit != null && !hit.stale) return hit.data; // hakuna kupakua tena
-      final running = _inflight[key]; // ombi lilelile linaendelea
-      if (running != null) return running;
+    final key = uri.query.isEmpty ? uri.path : '${uri.path}?${uri.query}';
+    final running = _inflight[key];
+    if (running != null) return running;
+
+    final fresh = _fresh[key];
+    if (!force && fresh != null && DateTime.now().difference(fresh.at) < const Duration(seconds: 30)) {
+      return fresh.data;
     }
 
-    final f = _load(method, uri, t, body, get ? key : null);
-    if (get) {
-      _inflight[key] = f;
-      f.then<void>((_) {}, onError: (_) {}).whenComplete(() => _inflight.remove(key));
+    final hit = await DiskCache.read(key);
+    if (hit != null) {
+      // Onyesha data ya mwisho mara moja; ombi jipya linaenda nyuma ya pazia.
+      final f = _load('GET', uri, t, body, key).catchError((Object e) {
+        if (e is ApiException && e.status == 401) return Future<dynamic>.error(e);
+        Live.offline.value = hit.savedAt;
+        return hit.json;
+      });
+      _track(key, f);
+      return fresh?.data ?? hit.json;
     }
+    return _track(key, _load('GET', uri, t, body, key));
+  }
+
+  Future<dynamic> _track(String key, Future<dynamic> f) {
+    _inflight[key] = f;
+    f.then<void>((_) {}, onError: (_) {}).whenComplete(() => _inflight.remove(key));
     return f;
   }
 
-  /// Ombi halisi + kuhifadhi/kufuta kashe + kutumia kashe bila mtandao.
+  /// Ombi halisi + kuhifadhi cache + kufuta cache baada ya kuandika.
   Future<dynamic> _load(String method, Uri uri, String? t, Object? body, String? key) async {
     try {
       final data = await _request(method, uri, t, body);
       if (key != null) {
-        await ApiCache.write(key, data);
+        final hadOffline = Live.offline.value != null;
+        _fresh[key] = (data: data, at: DateTime.now());
+        Live.offline.value = null;
+        await DiskCache.write(key, jsonEncode(data));
+        if (hadOffline) Live.dataChanged(); // ukurasa ujipakishe data mpya
       } else {
-        await ApiCache.clear(); // data ilibadilika — kashe yote si sahihi tena
+        // Data ilibadilika — cache yote si sahihi tena.
+        _fresh.clear();
+        await DiskCache.clear();
+        await ApiCache.clear();
+        Live.offline.value = null;
       }
       return data;
     } catch (e) {
-      // Bila mtandao: tumia jibu la mwisho lililohifadhiwa (hata limepitwa na ttl).
-      final auth = e is ApiException && e.status == 401;
-      if (key != null && !auth) {
-        final old = await ApiCache.read(key);
-        if (old != null) return old.data;
-      }
+      // Bila mtandao: ukurasa unabaki na cache (au unaonyesha kosa + Jaribu tena).
       rethrow;
+    }
+  }
+
+  /// Kupakua cache mapema, ombi moja baada ya jingine (mtandao wa polepole).
+  @override
+  Future<void> prefetch(List<String> paths) async {
+    for (final p in paths) {
+      try {
+        final t = await _getToken();
+        await _load('GET', Uri.parse('$kBaseUrl$p'), t, null, p);
+      } catch (_) {}
     }
   }
 
@@ -139,19 +188,19 @@ class HttpApi extends Api {
     try {
       switch (method) {
         case 'GET':
-          r = await http.get(uri, headers: headers).timeout(const Duration(seconds: 20));
+          r = await http.get(uri, headers: headers).timeout(_kTimeout);
           break;
         case 'POST':
-          r = await http.post(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(const Duration(seconds: 20));
+          r = await http.post(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_kTimeout);
           break;
         case 'PUT':
-          r = await http.put(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(const Duration(seconds: 20));
+          r = await http.put(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_kTimeout);
           break;
         case 'PATCH':
-          r = await http.patch(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(const Duration(seconds: 20));
+          r = await http.patch(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_kTimeout);
           break;
         case 'DELETE':
-          r = await http.delete(uri, headers: headers).timeout(const Duration(seconds: 20));
+          r = await http.delete(uri, headers: headers).timeout(_kTimeout);
           break;
         default:
           throw ApiException('Method si sahihi');
@@ -184,15 +233,23 @@ class HttpApi extends Api {
     await sp.setString('token', _token!);
   }
 
+  /// Kutoka: hakuna kusubiri server — mtumiaji anatoka papo hapo, na data
+  /// zote za duka (cache ya diski + kumbukumbu) zinafutwa.
   @override
   Future<void> logout() async {
-    try {
-      await _send('POST', '/auth/logout');
-    } catch (_) {}
+    final t = _token;
+    if (t != null) {
+      // Haichukui muda: matokeo hayatumiki.
+      _request('POST', Uri.parse('$kBaseUrl/auth/logout'), t, null).ignore();
+    }
     _token = null;
     await ApiCache.clear();
-    final sp = await SharedPreferences.getInstance();
-    await sp.remove('token');
+    await DiskCache.clear();
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.remove('token');
+      await sp.remove(_homeCacheKey);
+    } catch (_) {}
   }
 
   @override
@@ -322,7 +379,13 @@ class HttpApi extends Api {
   @override
   Future<Receipt> createReceipt({required String name, required String phone, String location = '', required List<ReceiptItem> items}) async => Receipt.fromJson(_m(await _send('POST', '/receipts', body: {
         'date': todayIso(),
-        'customer': {'name': name.trim(), 'phone': phone.replaceAll(RegExp(r'\D'), ''), 'location': location.trim()},
+        // A1: `address` ni nyongeza ya API; `location` inabaki kwa server za zamani.
+        'customer': {
+          'name': name.trim(),
+          'phone': phone.replaceAll(RegExp(r'\D'), ''),
+          'address': location.trim(),
+          'location': location.trim(),
+        },
         'items': items.map((e) => e.toJson()).toList(),
       })));
 
@@ -363,12 +426,52 @@ class HttpApi extends Api {
       })));
 
   @override
-  Future<StockProduct> editStockVariant(String variantId, {int? addQty, int? buying, int? selling}) async =>
+  Future<StockProduct> editStockVariant(String variantId, {int? qty, int? buying, int? selling}) async =>
       StockProduct.fromJson(_m(await _send('PATCH', '/stock/variants/$variantId', body: {
-        if (addQty != null && addQty > 0) 'add_qty': addQty,
+        if (qty != null) 'qty': qty,
         if (buying != null) 'buying': buying,
         if (selling != null) 'selling': selling,
       })));
+
+  @override
+  Future<StockProduct> deleteStockVariant(String variantId) async =>
+      StockProduct.fromJson(_m(await _send('DELETE', '/stock/variants/$variantId')));
+
+  @override
+  Future<StockList> deleteStockProduct(String productId) async =>
+      StockList.fromJson(_m(await _send('DELETE', '/stock/products/$productId')));
+
+  @override
+  Future<CalendarMonth> calendar(String month) async =>
+      CalendarMonth.fromJson(_m(await _send('GET', '/daily/calendar', query: {'month': month})));
+
+  @override
+  Future<DailySheet> scanNotebook(String date, File image) async {
+    final t = await _getToken();
+    final req = http.MultipartRequest('POST', Uri.parse('$kBaseUrl/daily/$date/scan'))
+      ..headers['Authorization'] = 'Bearer $t'
+      ..files.add(await http.MultipartFile.fromPath('image', image.path));
+    final http.StreamedResponse s;
+    try {
+      s = await req.send().timeout(const Duration(seconds: 90));
+    } catch (_) {
+      throw ApiException('Hakuna mtandao — jaribu tena');
+    }
+    final r = await http.Response.fromStream(s);
+    final txt = utf8.decode(r.bodyBytes);
+    final data = txt.isEmpty ? null : jsonDecode(txt);
+    if (r.statusCode >= 400) {
+      final msg = (data is Map && data['detail'] is String)
+          ? data['detail'] as String
+          : 'Haikusomeka — piga picha tena';
+      throw ApiException(msg, r.statusCode);
+    }
+    // Mauzo yameingia — cache yote inafutwa, kurasa zipakie upya.
+    _fresh.clear();
+    await DiskCache.clear();
+    await ApiCache.clear();
+    return DailySheet.fromJson(_m(data));
+  }
 
   @override
   Future<Report> report(String period, DateTime date) async {

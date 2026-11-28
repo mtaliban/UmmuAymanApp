@@ -2,16 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api.dart';
+import '../api/live.dart';
 import '../models/models.dart';
-import '../services/pdf.dart';
+import '../services/receipt_pdf.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/home_bus.dart';
 import '../widgets/app_icons.dart';
 import '../widgets/app_nav.dart';
+import '../widgets/offline_note.dart';
 import '../widgets/ui.dart';
 
 /// RISITI (T01–T10)
@@ -58,15 +61,18 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
 
   final _scroll = ScrollController();
   final _winKey = GlobalKey(), _totKey = GlobalKey();
+  StreamSubscription<void>? _live;
 
   @override
   void initState() {
     super.initState();
+    _live = Live.refresh.listen((_) => _load());
     _load();
   }
 
   @override
   void dispose() {
+    _live?.cancel();
     _scroll.dispose();
     for (final c in [_name, _phone, _loc, _q, _qty, _price, _disc, _buy]) {
       c.dispose();
@@ -261,6 +267,7 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
                     const Center(child: _NoReceipts())
                   else
                     ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 120), children: [
+                      const OfflineNote(),
                       SectionTitle(_day == dayOnly(DateTime.now()) ? 'Risiti za leo' : 'Risiti za ${dateShortDay(_day)}',
                           trailing: '$count', padding: const EdgeInsets.fromLTRB(2, 14, 2, 8)),
                       for (final r in rows)
@@ -353,10 +360,10 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
           ]),
           const SizedBox(height: 10),
           DialogField(
-            label: 'Mahali',
+            label: 'Anwani',
             controller: _loc,
             focus: _locF,
-            hint: 'Mf. Kariakoo, Dar es Salaam',
+            hint: 'Mf. Dar es Salaam, Ilala',
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _qF.requestFocus(),
           ),
@@ -689,18 +696,24 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
         ),
         const AppNav(index: 4),
       ]),
+      // Ukurasa wa risiti = PDF yenyewe (B5): unafanana kabisa na
+      // kinachopakuliwa / kinachoshirikiwa.
       body: _err != null
           ? ErrorView(_err!, onRetry: _load)
           : r == null
               ? const SizedBox.expand()
-              : ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 24), children: [
-                  Box(
-                    radius: 14,
-                    border: C.cardLine,
-                    padding: EdgeInsets.zero,
-                    child: ReceiptBody(r, shop: r.shop ?? _shop),
-                  ),
-                ]),
+              : PdfPreview(
+                  build: (format) async => (await ReceiptPdf.build(r, shop: r.shop ?? _shop)).save(),
+                  canChangePageFormat: false,
+                  canChangeOrientation: false,
+                  canDebug: false,
+                  allowPrinting: false,
+                  allowSharing: false,
+                  useActions: false,
+                  pdfFileName: 'Risiti-${r.number}.pdf',
+                  loadingWidget: const Loading(),
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+                ),
     );
   }
 }

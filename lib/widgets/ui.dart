@@ -22,6 +22,7 @@ const double kHeaderBottomGap = 10; // nafasi kati ya maneno na mstari
 
 PreferredSizeWidget pageBar(String title,
         {String? subtitle,
+        Widget? subtitleWidget,
         Widget? action,
         bool back = false,
         bool boxBack = false,
@@ -32,6 +33,7 @@ PreferredSizeWidget pageBar(String title,
     _PageHeader(
         title: title,
         subtitle: subtitle,
+        subtitleWidget: subtitleWidget,
         action: action,
         back: back,
         boxBack: boxBack,
@@ -43,6 +45,9 @@ PreferredSizeWidget pageBar(String title,
 class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
   final String title;
   final String? subtitle;
+
+  /// Nafasi ya [subtitle] ikiwa ni kitufe (tarehe ya Mauzo).
+  final Widget? subtitleWidget;
   final Widget? action;
   final bool back;
   final bool boxBack;
@@ -57,6 +62,7 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
   const _PageHeader(
       {required this.title,
       this.subtitle,
+      this.subtitleWidget,
       this.action,
       this.back = false,
       this.boxBack = false,
@@ -67,9 +73,15 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
 
   bool get _stacked => back && boxBack;
 
+  /// Kitufe cha tarehe kinahitaji nafasi kidogo zaidi kuliko mstari wa maandishi.
+  double get _hExtra => subtitleWidget == null ? 0 : 6;
+
   @override
   Size get preferredSize => Size.fromHeight(
-      (flatBack ? kHeaderFlatHeight : (_stacked ? kHeaderBackHeight : kHeaderHeight)) + (drop && !flatBack ? 44 : 0) + 1);
+      (flatBack ? kHeaderFlatHeight : (_stacked ? kHeaderBackHeight : kHeaderHeight)) +
+          (drop && !flatBack ? 44 : 0) +
+          _hExtra +
+          1);
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
@@ -85,7 +97,7 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
 
   /// Historia / siku ya historia: [<-] juu, jina kubwa chini yake.
   Widget _stackedBar(BuildContext context) => Container(
-        height: kHeaderBackHeight + 1,
+        height: kHeaderBackHeight + 1 + _hExtra,
         padding: const EdgeInsets.fromLTRB(16, 2, 16, kHeaderBottomGap),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFE5E7EB)))),
         child: Column(
@@ -95,7 +107,9 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
             Row(children: [_backBox(context), const Spacer(), if (action != null) action!]),
             const SizedBox(height: 10),
             Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 25, height: 1.1, fontWeight: FontWeight.w800, color: C.text)),
-            if (subtitle != null)
+            if (subtitleWidget != null)
+              Padding(padding: const EdgeInsets.only(top: 2), child: subtitleWidget!)
+            else if (subtitle != null)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(subtitle!, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: C.muted)),
@@ -107,7 +121,7 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
   /// Historia / siku ya historia: kitufe 42 kando ya jina, kila kitu kimeshuka
   /// 44px kutoka juu ya eneo salama.
   Widget _flatBar(BuildContext context) => Container(
-        height: kHeaderFlatHeight + 1,
+        height: kHeaderFlatHeight + 1 + _hExtra,
         padding: const EdgeInsets.fromLTRB(16, 44, 16, 16),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.cardLine))),
         child: Row(children: [
@@ -128,7 +142,9 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 24, height: 1.15, fontWeight: FontWeight.w500, color: C.text)),
-              if (subtitle != null)
+              if (subtitleWidget != null)
+                Padding(padding: const EdgeInsets.only(top: 2), child: subtitleWidget!)
+              else if (subtitle != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(subtitle!,
@@ -156,7 +172,7 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
   Widget _inlineBar(BuildContext context) => Container(
         // drop: 44 juu (chini ya saa/betri) + 16 chini ya maneno kabla ya mstari.
         // Urefu ni ule ule wa kichwa cha Historia (110) ili maudhui yaanze sawa.
-        height: (drop ? kHeaderFlatHeight : kHeaderHeight) + 1,
+        height: (drop ? kHeaderFlatHeight : kHeaderHeight) + 1 + _hExtra,
         padding: EdgeInsets.fromLTRB(back ? 6 : 18, drop ? 44 : 0, 16, drop ? 16 : kHeaderBottomGap),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.cardLine))),
         child: Row(crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.end, children: [
@@ -179,7 +195,9 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
                     fontWeight: light || drop ? FontWeight.w500 : FontWeight.w800,
                     color: C.text,
                   )),
-              if (subtitle != null)
+              if (subtitleWidget != null)
+                Padding(padding: const EdgeInsets.only(top: 2), child: subtitleWidget!)
+              else if (subtitle != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(subtitle!,
@@ -1111,6 +1129,35 @@ class PrimaryButton extends StatelessWidget {
     );
   }
 }
+
+/// Dirisha dogo la kosa (hakuna toast) — kichwa "Kuna tatizo", maelezo na Sawa.
+Future<void> showErrorDialog(BuildContext context, String message) => showCenterDialog<void>(
+      context,
+      builder: (c) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 14, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(
+              child: Text('Kuna tatizo', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: C.text)),
+            ),
+            InkWell(
+              onTap: () => Navigator.of(c).pop(),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(color: C.soft, borderRadius: BorderRadius.circular(8), border: Border.all(color: C.line)),
+                child: const Icon(Icons.close_rounded, size: 16, color: C.text),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Text(message, style: const TextStyle(fontSize: 13.5, color: C.muted, height: 1.45)),
+          const SizedBox(height: 14),
+          Align(alignment: Alignment.centerRight, child: SmallButton('Sawa', onTap: () => Navigator.of(c).pop())),
+        ]),
+      ),
+    );
 
 /// Mstari wa hesabu ndogo (Mtaji 776,000 · Faida 278,000)
 class CalcStrip extends StatelessWidget {

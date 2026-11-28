@@ -107,7 +107,9 @@ lib/
   api/api.dart              # Api (abstract) + HttpApi (FastAPI)
   api/mock_api.dart         # data za mfano (PIN 1234)
   widgets/ui.dart           # vitufe vidogo, dialog za katikati, jedwali, Statement
-  services/pdf.dart         # PDF ya risiti (A5) na ripoti (A4)
+  services/receipt_pdf.dart # PDF ya risiti (A4, muundo mpya)
+  services/report_pdf.dart  # PDF ya ripoti (A4, mtindo C)
+  services/day_pdf.dart     # PDF ya mauzo ya siku
   services/notifications.dart
   screens/
     pin_screen.dart         # duara + kufuli, vidoti 4, vitufe vya jedwali, inajikagua yenyewe

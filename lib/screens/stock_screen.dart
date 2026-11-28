@@ -4,7 +4,10 @@ import '../api/api.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../widgets/offline_note.dart';
+import '../widgets/swipe_to_delete.dart';
 import '../widgets/ui.dart';
+import '../widgets/undo_delete.dart';
 import 'product_screen.dart';
 
 /// STOCK (K0 · S01, S02, S06, S10, S11)
@@ -21,7 +24,7 @@ class StockScreen extends StatefulWidget {
 /// Ukubwa wa kadi moja kwenye gridi (unatumika pia kusogeza hadi kadi mpya).
 const double _tileH = 130, _tileGap = 10;
 
-class _StockScreenState extends State<StockScreen> {
+class _StockScreenState extends State<StockScreen> with UndoDelete {
   late Future<StockList> _f = Api.i.stock();
   StockList? _last; // orodha ya mwisho — inabaki wakati tunapakia upya
   final _q = TextEditingController();
@@ -34,6 +37,7 @@ class _StockScreenState extends State<StockScreen> {
 
   @override
   void dispose() {
+    flushDelete(); // ukiondoka ukurasani → kilichosubiri kufutwa kinafutwa sasa
     _q.dispose();
     _sc.dispose();
     super.dispose();
@@ -44,6 +48,28 @@ class _StockScreenState extends State<StockScreen> {
       _f = Api.i.stock();
     });
   }
+
+  /// Muhtasari wa juu unajirekebisha papo hapo (bila kusubiri server).
+  ({int products, int variants, int qty, int capital}) get _sum {
+    final all = (_last?.items ?? const <StockItem>[]).where((p) => !hidden.contains(p.id));
+    return (
+      products: all.length,
+      variants: all.fold(0, (a, p) => a + p.variants),
+      qty: all.fold(0, (a, p) => a + p.qty),
+      capital: all.fold(0, (a, p) => a + p.capital),
+    );
+  }
+
+  /// Kufuta bidhaa nzima na aina zake (K6).
+  void _deleteProduct(StockItem p) => softDelete<StockList>(
+        id: p.id,
+        text: p.hasVariants && p.variants > 0 ? '${p.name} na aina zake ${p.variants} zimefutwa' : '${p.name} imefutwa',
+        api: () => Api.i.deleteStockProduct(p.id),
+        onDone: (s) {
+          _last = s;
+          _f = Future.value(s);
+        },
+      );
 
   /// Sogeza ukurasa hadi kadi ya bidhaa mpya ionekane mara moja.
   /// Kadi iliyo nje ya skrini haijengwi, kwa hiyo tunatumia nafasi ya gridi
@@ -99,16 +125,21 @@ class _StockScreenState extends State<StockScreen> {
           return Scaffold(
             appBar: pageBar(
               'Stock',
-              subtitle: list == null ? null : 'Bidhaa ${list.products} · aina ${list.variants}',
+              subtitle: list == null ? null : 'Bidhaa ${_sum.products} · aina ${_sum.variants}',
               drop: true,
               // Kitufe chenye maandishi: "+ Bidhaa" (outline ya accent, 40 juu).
               action: HeaderButton('+ Bidhaa', onTap: _new),
             ),
-            body: s.hasError
-                ? ErrorView(s.error!, onRetry: _reload)
-                : list == null
-                    ? const Loading()
-                    : _content(list),
+            body: Column(children: [
+              const OfflineNote(),
+              Expanded(
+                child: s.hasError
+                    ? ErrorView(s.error!, onRetry: _reload)
+                    : list == null
+                        ? const Loading()
+                        : _content(list),
+              ),
+            ]),
           );
         },
       );
@@ -137,22 +168,27 @@ class _StockScreenState extends State<StockScreen> {
     final q = _q.text.trim().toLowerCase();
     final searching = q.isNotEmpty;
     final words = q.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    final shown = searching
-        ? list.items.where((p) {
-            final n = p.name.toLowerCase().split(RegExp(r'\s+'));
-            return words.every((w) => n.any((x) => x.startsWith(w)));
-          }).toList()
-        : list.items;
+    // Bidhaa zinazoonekana = zilizochujwa − zilizofichwa (zinasubiri kufutwa).
+    final shown = (searching
+            ? list.items.where((p) {
+                final n = p.name.toLowerCase().split(RegExp(r'\s+'));
+                return words.every((w) => n.any((x) => x.startsWith(w)));
+              })
+            : list.items)
+        .where((p) => !hidden.contains(p.id))
+        .toList();
     // Mstari wa kadi mpya (kwa ajili ya kusogeza ukurasa hadi ionekane).
     final idx = _newId == null ? -1 : shown.indexWhere((p) => p.id == _newId);
     _newRow = idx < 0 ? null : idx ~/ 2;
+    final sum = _sum;
 
     // Fomu ikiwa wazi, orodha ipate nafasi ya kutosha chini yake.
-    return ListView(key: _listKey, controller: _sc, padding: EdgeInsets.fromLTRB(16, 16, 16, _adding ? 24 : 140), children: [
+    return Stack(children: [
+      ListView(key: _listKey, controller: _sc, padding: EdgeInsets.fromLTRB(16, 16, 16, _adding ? 24 : 140), children: [
       _SearchField(controller: _q, onChanged: () => setState(() {})),
       if (!searching) ...[
         const SizedBox(height: 12),
-        _TwoStat(a: ('Jumla ya bidhaa', '${list.qty}'), b: ('Mtaji dukani', money(list.capital))),
+        _TwoStat(a: ('Jumla ya bidhaa', '${sum.qty}'), b: ('Mtaji dukani', money(sum.capital))),
       ],
       SectionTitle(searching ? 'Matokeo' : 'Bidhaa', trailing: '${shown.length}', padding: const EdgeInsets.fromLTRB(2, 18, 2, 10)),
       if (shown.isEmpty)
@@ -171,13 +207,20 @@ class _StockScreenState extends State<StockScreen> {
           itemCount: shown.length,
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2, mainAxisSpacing: _tileGap, crossAxisSpacing: _tileGap, mainAxisExtent: _tileH),
-          itemBuilder: (_, i) => _tile(shown[i]),
+          itemBuilder: (_, i) => SwipeToDelete(
+            // Haisukumwi wakati dirisha la kuandika liko wazi au wakati wa kutafuta.
+            enabled: !_adding && !searching,
+            onDeleted: () => _deleteProduct(shown[i]),
+            child: _tile(shown[i], highlight: shown[i].id == _newId || shown[i].id == restoredId),
+          ),
         ),
+      ]),
+      undoBar(),
     ]);
   }
 
-  Widget _tile(StockItem p) {
-    final hl = p.id == _newId;
+  Widget _tile(StockItem p, {bool highlight = false}) {
+    final hl = highlight;
     return Box(
       radius: 14,
       color: hl ? C.blue3 : null,

@@ -7,8 +7,16 @@ List<T> _l<T>(dynamic v, T Function(Map<String, dynamic>) f) =>
 
 class Shop {
   final String name, phone, email;
-  Shop({required this.name, required this.phone, required this.email});
-  factory Shop.fromJson(Map<String, dynamic> j) => Shop(name: _s(j['name']), phone: _s(j['phone']), email: _s(j['email']));
+
+  /// Jina la sahihi ya muuzaji kwenye risiti (shop.signature_name).
+  final String signatureName;
+  Shop({required this.name, required this.phone, required this.email, this.signatureName = 'Ummu Ayman'});
+  factory Shop.fromJson(Map<String, dynamic> j) => Shop(
+        name: _s(j['name']),
+        phone: _s(j['phone']),
+        email: _s(j['email']),
+        signatureName: _s(j['signature_name']).isEmpty ? 'Ummu Ayman' : _s(j['signature_name']),
+      );
 }
 
 /// Aina ya bidhaa (mf. "Alfurqan Kanzu" ndani ya "Kanzu").
@@ -255,19 +263,31 @@ class HomeData {
 class ReceiptItem {
   final String variantId;
   final String name;
+
+  /// Jina la bidhaa kuu (product) ya aina hii — mf. "Abaya" (A2 ya risiti).
+  final String category;
   int qty;
   int price;
   int discount; // kwa kila kimoja
   final int buying;
   final int? _amount; // value ya server (C2), ikiwepo
-  ReceiptItem({required this.variantId, required this.name, required this.qty, required this.price, this.discount = 0, required this.buying, int? amount})
-      : _amount = amount;
+  ReceiptItem({
+    required this.variantId,
+    required this.name,
+    this.category = '',
+    required this.qty,
+    required this.price,
+    this.discount = 0,
+    required this.buying,
+    int? amount,
+  }) : _amount = amount;
   int get gross => qty * price;
   int get discountTotal => qty * discount;
   int get amount => _amount ?? qty * (price - discount);
   factory ReceiptItem.fromJson(Map<String, dynamic> j) => ReceiptItem(
         variantId: _s(j['variant_id']),
         name: _s(j['name']),
+        category: _s(j['category']),
         qty: _i(j['qty']),
         price: _i(j['price']),
         discount: _i(j['discount']),
@@ -309,6 +329,9 @@ class Receipt {
   int get discountTotal => _discount ?? items.fold(0, (a, b) => a + b.discountTotal);
   int get paid => _paid ?? items.fold(0, (a, b) => a + b.amount);
   int get qty => items.fold(0, (a, b) => a + b.qty);
+
+  /// Anwani ya mteja (customer.address).
+  String get customerAddress => customerLocation;
   String get itemsText => items.map((e) => '${e.name} ${e.qty}').join(' · ');
   factory Receipt.fromJson(Map<String, dynamic> j) {
     final c = Map<String, dynamic>.from((j['customer'] ?? {}) as Map);
@@ -321,7 +344,8 @@ class Receipt {
           DateTime.now(),
       customerName: _s(c['name']),
       customerPhone: _s(c['phone']),
-      customerLocation: _s(c['location']),
+      // Server mpya hutuma `address`; za zamani zilituma `location`.
+      customerLocation: _s(c['address']).isEmpty ? _s(c['location']) : _s(c['address']),
       items: _l(j['items'], ReceiptItem.fromJson),
       shop: j['shop'] is Map ? Shop.fromJson(Map<String, dynamic>.from(j['shop'] as Map)) : null,
       gross: j['gross'] == null ? null : _i(j['gross']),
@@ -392,10 +416,15 @@ class ReceiptHistory {
 /// Majina ya fields yanalingana na JSON ya API (snake_case).
 class RProduct {
   final String name;
-  final int qty, sales, profit;
-  RProduct({required this.name, required this.qty, required this.sales, required this.profit});
-  factory RProduct.fromJson(Map<String, dynamic> j) =>
-      RProduct(name: _s(j['name']), qty: _i(j['qty']), sales: _i(j['sales']), profit: _i(j['profit']));
+  final int qty, sales, capital, profit;
+  RProduct({required this.name, required this.qty, required this.sales, this.capital = 0, required this.profit});
+  factory RProduct.fromJson(Map<String, dynamic> j) => RProduct(
+        name: _s(j['name']),
+        qty: _i(j['qty']),
+        sales: _i(j['sales']),
+        capital: _i(j['capital']),
+        profit: _i(j['profit']),
+      );
 }
 
 /// Bidhaa iliyo kwenye stock lakini haikuzwa hata moja kwenye kipindi.
@@ -410,11 +439,48 @@ class RUnsold {
 /// Nguzo ya grafu. `net == null` = kipindi bado hakijafika (haigusiki).
 class RBar {
   final String key, label;
-  final int? net;
-  RBar({required this.key, required this.label, this.net});
+
+  /// Jina kamili la kipindi kwa PDF (mf. "Jumapili 22", "1 – 7 Nov", "Januari").
+  final String name;
+  final int? net, sales, capital, expenses;
+  RBar({
+    required this.key,
+    required this.label,
+    String? name,
+    this.net,
+    this.sales,
+    this.capital,
+    this.expenses,
+  }) : name = (name == null || name.isEmpty) ? label : name;
   bool get future => net == null;
-  factory RBar.fromJson(Map<String, dynamic> j) =>
-      RBar(key: _s(j['key']), label: _s(j['label']), net: j['net'] == null ? null : _i(j['net']));
+  factory RBar.fromJson(Map<String, dynamic> j) => RBar(
+        key: _s(j['key']),
+        label: _s(j['label']),
+        name: j['name'] == null ? null : _s(j['name']),
+        net: j['net'] == null ? null : _i(j['net']),
+        sales: j['sales'] == null ? null : _i(j['sales']),
+        capital: j['capital'] == null ? null : _i(j['capital']),
+        expenses: j['expenses'] == null ? null : _i(j['expenses']),
+      );
+}
+
+/// Gharama moja ya kipindi (P1: siku · P2–P4: expense_list) — ina tarehe.
+class RExpense {
+  final String name;
+  final String? date;
+  final int amount;
+  RExpense(this.name, this.date, this.amount);
+  factory RExpense.fromJson(Map<String, dynamic> j) =>
+      RExpense(_s(j['name']), j['date'] == null ? null : _s(j['date']), _i(j['amount']));
+}
+
+/// Gharama zilizounganishwa kwa jina (mwezi / mwaka) — `expense_groups`.
+class RExpenseGroup {
+  final String name;
+  final int count, amount;
+  RExpenseGroup(this.name, this.count, this.amount);
+  factory RExpenseGroup.fromJson(Map<String, dynamic> j) =>
+      RExpenseGroup(_s(j['name']), _i(j['count']), _i(j['amount']));
 }
 
 /// Jibu la P1 (siku) na P2–P4 (wiki/mwezi/mwaka).
@@ -428,6 +494,15 @@ class Report {
   final List<RUnsold> unsold;
   final List<RBar> bars;
   final int totalQty;
+
+  /// P1: gharama za siku (jina · kiasi).
+  final List<RExpense> expenses;
+
+  /// P2–P4: kila gharama ya kipindi kwa tarehe.
+  final List<RExpense> expenseList;
+
+  /// P2–P4: gharama zilizounganishwa kwa jina (mwezi · mwaka).
+  final List<RExpenseGroup> expenseGroups;
 
   Report({
     required this.period,
@@ -445,6 +520,9 @@ class Report {
     required this.unsold,
     required this.bars,
     required this.totalQty,
+    this.expenses = const [],
+    this.expenseList = const [],
+    this.expenseGroups = const [],
   });
 
   bool get isDay => period == 'day';
@@ -471,6 +549,9 @@ class Report {
         unsold: _l(j['unsold'], RUnsold.fromJson),
         bars: _l(j['bars'], RBar.fromJson),
         totalQty: _i(j['totals'] is Map ? (j['totals'] as Map)['qty'] : null),
+        expenses: _l(j['expenses'], RExpense.fromJson),
+        expenseList: _l(j['expense_list'], RExpense.fromJson),
+        expenseGroups: _l(j['expense_groups'], RExpenseGroup.fromJson),
       );
 }
 
@@ -517,6 +598,23 @@ class StockVariant {
   int get profitEach => selling - buying;
   factory StockVariant.fromJson(Map<String, dynamic> j) =>
       StockVariant(id: _s(j['id']), name: _s(j['name']), qty: _i(j['qty']), buying: _i(j['buying']), selling: _i(j['selling']));
+}
+
+/// Jibu la S12 — kalenda ya mwezi: siku zenye data + mishale ya miezi.
+class CalendarMonth {
+  final String month, label, today;
+  final Set<String> days;
+  final bool hasPrev, hasNext;
+  CalendarMonth({required this.month, required this.label, required this.today, required this.days, required this.hasPrev, required this.hasNext});
+
+  factory CalendarMonth.fromJson(Map<String, dynamic> j) => CalendarMonth(
+        month: _s(j['month']),
+        label: _s(j['label']),
+        today: _s(j['today']),
+        days: {for (final d in (j['days'] ?? const []) as List) _s(d)},
+        hasPrev: j['has_prev'] == true,
+        hasNext: j['has_next'] == true,
+      );
 }
 
 /// Jibu la K1–K4: bidhaa + muhtasari wake + aina zake (zipo kubwa kwanza).
