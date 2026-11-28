@@ -12,6 +12,21 @@ Hati hii ina code ya backend kwa PDF zote zilizokwisha fanywa kwenye app:
 | UMMU-OFFLINE-CACHE | A1 gzip · A2 timing · A3 indexes |
 | UMMU-PIN-TOKA | `PUT /auth/pin` + `POST /auth/logout` (204) |
 
+## Anza hapa — faili 8, kwa mpangilio huu
+
+| # | Faili | Nini cha kuongeza | Sehemu |
+|---|---|---|---|
+| 1 | `app/main.py` | gzip, `X-Time-Ms`, indexes (pamoja na za `client_id`) | 1 · 9.4 |
+| 2 | `app/routers/stock.py` | K4 (qty kamili), K5, K6, ulinzi `_alive` | 2 |
+| 3 | `app/routers/daily.py` | S12 kalenda; `client_id` kwenye `LineIn`/`ExpenseIn`; `insert_line`/`insert_expense` | 3 · 9.1–9.2 |
+| 4 | `app/routers/scan.py` *(mpya)* | picha ya daftari → AI → mauzo | 4 |
+| 5 | `app/routers/reports.py` | P1–P4: `expenses`, `expense_list`, `expense_groups`, `bars[].name/sales/capital/expenses` | 5 |
+| 6 | `app/routers/receipts.py` | `customer.address`, `item.category`, jibu kamili + `client_id` | 6 · 9.3 |
+| 7 | `app/routers/auth.py` | `PUT /auth/pin` (400), `POST /auth/logout` (204) | 7 |
+| 8 | `tests/` | pytest | 8 · 9.5 |
+
+Mwanzo: `.env` + nginx (sehemu 0). Mwisho: orodha ya kukagua (sehemu 11).
+
 **Kabla ya kubandika:** code hii inatumia helpers zilizopo kwenye backend yako —
 `db`, `current_shop`, `err()`, `detail()`, `stock_list()`, `move()`, `day_sheet()`,
 `editable()`, `today()`, `iso()`, `rows()`, `summarize()`, `by_name()`, `unsold()`,
@@ -926,7 +941,142 @@ async def test_auth_pin_errors(client, auth):
 
 ---
 
-## 9. Amri za kukagua kwenye server
+## 9. `client_id` — Awamu 2 (kuandika bila mtandao)
+
+Awamu 1 (cache) haitaji API mpya. **Awamu 2** inahitaji kitu kimoja tu:
+app inaweza kutuma kitendo mara mbili (mtandao ulikatika baada ya server
+kupokea), kwa hiyo kila kitendo cha kuandika kinakuja na `client_id`.
+Server ikipokea `client_id` ile ile mara ya pili — **haiingizi mara ya pili**,
+inarudisha jibu la mafanikio tu.
+
+Ni nyongeza ndogo: field ya hiari. Maombi yasiyo na `client_id` (curl, tests,
+app ya zamani) yanaendelea kufanya kazi kama kawaida.
+
+### 9.1 Models — ongeza field moja kwa kila moja
+
+```python
+class LineIn(BaseModel):
+    ...                                  # variant_id, name, qty, selling, buying
+    client_id: str | None = None         # ← mpya
+
+
+class ExpenseIn(BaseModel):
+    ...                                  # name, amount
+    client_id: str | None = None         # ← mpya
+
+
+class ReceiptIn(BaseModel):
+    ...                                  # customer, items, date
+    client_id: str | None = None         # ← mpya
+```
+
+### 9.2 `insert_line` / `insert_expense` — usiingize mara mbili
+
+Ndani ya `insert_line` (sehemu 3, S13), **kabla ya kugusa stock**:
+
+```python
+async def insert_line(shop_id, d: str, body: LineIn) -> None:
+    if body.client_id:
+        # Tayari imeingia (ombi lilirudi tena)? — usiingize tena, usigonge stock.
+        old = await db.daily_sheets.find_one(
+            {"shop_id": shop_id, "date": d, "lines.client_id": body.client_id},
+            {"_id": 1},
+        )
+        if old:
+            return
+    ...    # mwili uliokuwa ndani ya add_line (S2)
+    line = {
+        ...,
+        "client_id": body.client_id,      # ← hifadhi ili ukaguzi ufanye kazi
+    }
+
+
+async def insert_expense(shop_id, d: str, body: ExpenseIn) -> None:
+    if body.client_id:
+        old = await db.daily_sheets.find_one(
+            {"shop_id": shop_id, "date": d, "expenses.client_id": body.client_id},
+            {"_id": 1},
+        )
+        if old:
+            return
+    ...    # mwili uliokuwa ndani ya add_expense (S4)
+    exp = {
+        ...,
+        "client_id": body.client_id,
+    }
+```
+
+S2, S4 na `scan.py` zinaiita helpers hizi, kwa hiyo ukaguzi unafanyika sehemu
+moja tu. **Muhimu:** ukaguzi uwe KABLA ya kupunguza stock, vinginevyo stock
+inapungua mara mbili.
+
+### 9.3 Risiti — namba halisi badala ya namba ya muda
+
+App inaweza kutoa risiti bila mtandao ikiwa na namba ya muda (`T-01`). Server
+ikipokea, inatoa namba halisi (`0007`):
+
+```python
+if body.client_id:
+    old = await db.receipts.find_one(
+        {"shop_id": shop["_id"], "client_id": body.client_id}, {"_id": 1}
+    )
+    if old:
+        return await receipt_json(old["_id"])   # ile ile ya awali, si mpya
+
+number = await next_number(shop["_id"])          # 0007
+await db.receipts.insert_one({..., "client_id": body.client_id, "number": number})
+```
+
+Index ya kuzuia mara mbili hata kwa maombi yanayofika kwa wakati mmoja:
+
+```python
+await db.receipts.create_index(
+    [("shop_id", 1), ("client_id", 1)], unique=True, sparse=True
+)
+```
+
+### 9.4 Index za foleni (startup, sehemu 1)
+
+```python
+await db.daily_sheets.create_index(
+    [("shop_id", 1), ("lines.client_id", 1)], sparse=True
+)
+await db.daily_sheets.create_index(
+    [("shop_id", 1), ("expenses.client_id", 1)], sparse=True
+)
+```
+
+### 9.5 pytest
+
+```python
+async def test_kuandika_mara_mbili_haingizi_mara_mbili(client, auth):
+    body = {"name": "Pazua", "qty": 2, "selling": 35000, "buying": 25000,
+            "client_id": "abc123"}
+    a = await client.post("/daily/2026-11-25/lines", json=body, headers=auth)
+    assert a.status_code == 200
+    qty1 = a.json()["lines"][0]["qty"]
+
+    b = await client.post("/daily/2026-11-25/lines", json=body, headers=auth)   # tena
+    assert b.status_code == 200
+    assert len(b.json()["lines"]) == 1          # haijaongezwa mara ya pili
+    assert b.json()["lines"][0]["qty"] == qty1
+
+    # stock ilipungua mara MOJA tu
+    v = await client.get("/products/search-list", headers=auth)
+    assert [x for x in v.json() if x["name"] == "Pazua"][0]["qty"] == 3   # 5 - 2
+```
+
+### 9.6 Mambo ya kuzingatia
+
+- `client_id` ni string ya herufi 32 (hex) — `str | None`, bila validation ngumu.
+- Kosa la kawaida linabaki lile lile (`409` siku imehifadhiwa, `400` siku ijayo):
+  app inaondoa kitendo kwenye foleni na kuonyesha maneno mekundu mara moja.
+- `409`/`400`/`422` **hazirudiwi** na app; ni `5xx` na kukosa mtandao pekee.
+- Hakuna endpoint mpya, hakuna kubadilisha muundo wa majibu.
+
+---
+
+## 10. Amri za kukagua kwenye server
 
 ```bash
 # muda na ukubwa wa jibu (badilisha TOKEN)
@@ -944,7 +1094,7 @@ docker logs -f ummu-api 2>&1 | grep -E "POLEPOLE|ERROR|Traceback"
 
 ---
 
-## 10. Orodha ya kukagua baada ya kubandika
+## 11. Orodha ya kukagua baada ya kubandika
 
 - [ ] `PATCH /stock/variants/{id}` na `{"qty": 1}` inaweka idadi **1** (haiongezi), na `add_qty` inarudisha 422
 - [ ] `DELETE /stock/variants/{id}` ya bidhaa bila aina → 400 “Futa bidhaa nzima”
@@ -956,3 +1106,7 @@ docker logs -f ummu-api 2>&1 | grep -E "POLEPOLE|ERROR|Traceback"
 - [ ] `PUT /auth/pin` makosa ni **400** (si 401); `POST /auth/logout` → 204 bila body
 - [ ] `POST /daily/{date}/scan` inarudisha `DaySheet`; picha mbovu → 422; siku iliyohifadhiwa → 409
 - [ ] `X-Time-Ms` inaonekana kwenye majibu; `GET /reports/year` ≤ 1500 ms
+- [ ] `POST /daily/{d}/lines` mara mbili na `client_id` ile ile → mstari mmoja, stock inapungua mara moja
+- [ ] `POST /daily/{d}/expenses` mara mbili na `client_id` ile ile → gharama moja
+- [ ] `POST /receipts` mara mbili na `client_id` ile ile → risiti moja, namba ile ile
+- [ ] Index za `lines.client_id` / `expenses.client_id` / `receipts.client_id` zimeundwa

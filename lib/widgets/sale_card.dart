@@ -15,6 +15,9 @@ class SaleCard extends StatelessWidget {
   final bool highlight;
   final int? profit;
   final VoidCallback? onTap;
+
+  /// Bado haijatumwa server (Awamu 2) — kitone kidogo cha kijivu pembeni ya jina.
+  final bool pending;
   const SaleCard({
     super.key,
     required this.title,
@@ -25,6 +28,7 @@ class SaleCard extends StatelessWidget {
     this.highlight = false,
     this.profit,
     this.onTap,
+    this.pending = false,
   });
 
   @override
@@ -53,6 +57,13 @@ class SaleCard extends StatelessWidget {
             Expanded(
               child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.name),
             ),
+            if (pending)
+              Container(
+                width: 6,
+                height: 6,
+                margin: const EdgeInsets.only(left: 6, right: 2),
+                decoration: const BoxDecoration(color: Color(0xFF9CA3AF), shape: BoxShape.circle),
+              ),
             if (tag != null)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

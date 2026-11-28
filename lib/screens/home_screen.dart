@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../api/api.dart';
 import '../api/live.dart';
+import '../api/outbox.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../utils/format.dart';
@@ -101,8 +102,26 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Toka: papo hapo — token na cache zote zinafutwa, app inarudi kwenye PIN.
-  /// Hakuna dirisha la kuthibitisha (K3).
-  void _logout() {
+  /// Hakuna dirisha la kuthibitisha (K3). Kama kuna vitendo bado havijatumwa,
+  /// maneno mekundu yanaonekana kwanza na foleni haifutwi (Awamu 2).
+  Future<void> _logout() async {
+    if (!Outbox.isEmpty) {
+      await showCenterDialog<void>(
+        context,
+        builder: (c) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 14, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              'Mauzo ${Outbox.length} bado hayajatumwa — washa mtandao',
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.red),
+            ),
+            const SizedBox(height: 14),
+            Align(alignment: Alignment.centerRight, child: SmallButton('Sawa', onTap: () => Navigator.of(c).pop())),
+          ]),
+        ),
+      );
+      if (!mounted) return;
+    }
     Api.i.logout(); // haisubiri jibu — kutoka hakutegemei mtandao
     _toPin();
   }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../api/api.dart';
 import '../api/live.dart';
+import '../api/outbox.dart';
 import '../utils/format.dart';
 import '../utils/tab_aware.dart';
 import '../widgets/app_nav.dart';
@@ -46,9 +47,12 @@ class ShellState extends State<Shell> {
     _pages[0] = _build(0);
     // Cache inajazwa mapema (kimya kimya) ili kurasa zifunguke papo hapo.
     _prefetch();
-    // Mtandao ukirudi: sasisha cache na kurasa zilizo hai.
+    // Awamu 2: vitendo vilivyohifadhiwa bila mtandao vinatumwa sasa.
+    Outbox.load().then((_) => Outbox.flush());
+    // Mtandao ukirudi: tuma foleni, sasisha cache na kurasa zilizo hai.
     _net = Connectivity().onConnectivityChanged.listen((r) {
       if (r.contains(ConnectivityResult.none)) return;
+      Outbox.flush();
       _prefetch();
       Live.dataChanged();
     });

@@ -22,6 +22,10 @@ class MockApi extends Api {
     _seed();
   }
 
+  /// Data za mfano zinaandika papo hapo — foleni ya Awamu 2 haihitajiki.
+  @override
+  Future<dynamic> raw(String method, String path, {Object? body}) async => null;
+
   // ------------------------------------------------------------------ seed
   void _p(String name, List<List<Object>> v, {bool types = true}) {
     final pid = 'p${_seq++}';

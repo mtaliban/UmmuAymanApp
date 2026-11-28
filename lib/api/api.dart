@@ -37,6 +37,10 @@ abstract class Api {
   /// Kupakua cache mapema (kimya kimya) — Nyumbani, Mauzo, Stock, Historia…
   Future<void> prefetch(List<String> paths);
 
+  /// Ombi lolote la kuandika kwa njia ile ile ya HTTP — foleni ya Awamu 2
+  /// (Outbox) inaitumia kutumia vitendo vilivyohifadhiwa bila mtandao.
+  Future<dynamic> raw(String method, String path, {Object? body});
+
   // Nyumbani — API moja tu: GET /home
   Future<HomeData> home();
   Future<HomeData?> lastHome(); // kumbukumbu ya mwisho (bila mtandao)
@@ -181,6 +185,9 @@ class HttpApi extends Api {
       } catch (_) {}
     }
   }
+
+  @override
+  Future<dynamic> raw(String method, String path, {Object? body}) => _send(method, path, body: body);
 
   Future<dynamic> _request(String method, Uri uri, String? t, Object? body) async {
     final headers = {'Content-Type': 'application/json', if (t != null) 'Authorization': 'Bearer $t'};
