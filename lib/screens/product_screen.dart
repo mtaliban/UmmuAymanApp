@@ -17,7 +17,8 @@ import '../widgets/undo_delete.dart';
 ///  - Zipo · Mtaji · Faida ukiuza
 ///  - Kadi za aina (CHAGUO A): ZIPO · BUYING · SELLING · FAIDA
 ///  - Gusa kadi → dirisha: Ongeza idadi · Buying · Selling · "Zitakuwa N"
-///  - Hakuna kufuta popote; makosa yanaonekana ndani ya dirisha
+///  - Kufuta: kadi ya aina kusukumwa, "Futa" ndani ya dirisha, au "Futa bidhaa"
+///    chini ya ukurasa; makosa yanaonekana ndani ya dirisha
 class ProductScreen extends StatefulWidget {
   final String productId;
   final StockProduct? initial;
@@ -72,6 +73,28 @@ class _ProductScreenState extends State<ProductScreen> with UndoDelete {
   int get _sQty => _vs.fold(0, (a, v) => a + (v.qty < 0 ? 0 : v.qty));
   int get _sCap => _vs.fold(0, (a, v) => a + (v.qty < 0 ? 0 : v.qty) * v.buying);
   int get _sProf => _vs.fold(0, (a, v) => a + (v.qty < 0 ? 0 : v.qty) * (v.selling - v.buying));
+
+  /// Kufuta bidhaa nzima na aina zake (K6) — kurudi Stock baada ya kufanikiwa.
+  Future<void> _deleteProduct() async {
+    final p = _p;
+    if (p == null) return;
+    final ok = await confirmDelete(
+      context,
+      title: 'Futa ${p.name}?',
+      message: p.hasVariants
+          ? '${p.name} na aina zake ${_vs.length} zitafutwa kwenye stock. Mauzo na risiti za zamani hazigusi.'
+          : '${p.name} itafutwa kwenye stock. Mauzo na risiti za zamani hazigusi.',
+    );
+    if (!ok || !mounted) return;
+    try {
+      await Api.i.deleteStockProduct(p.id);
+      if (!mounted) return;
+      HomeBus.refresh();
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) showErrorDialog(context, e is ApiException ? e.message : 'Hakuna mtandao — jaribu tena');
+    }
+  }
 
   /// Kufuta aina moja tu (K5).
   void _deleteVariant(StockVariant v) => softDelete<StockProduct>(
@@ -193,6 +216,16 @@ class _ProductScreenState extends State<ProductScreen> with UndoDelete {
               ),
               const SizedBox(height: 8),
             ],
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SmallButton(
+                'Futa bidhaa',
+                color: C.red,
+                icon: const AppIcon(AppIcons.trash, size: 15, color: C.red),
+                onTap: _deleteProduct,
+              ),
+            ),
           ],
         ),
         undoBar(),
@@ -350,6 +383,29 @@ class _EditVariantDialogState extends State<_EditVariantDialog> {
     return s >= 1 && (q != widget.v.qty || b != widget.v.buying || s != widget.v.selling);
   }
 
+  /// K5 — futa aina hii (stock inaondolewa kabisa).
+  Future<void> _delete() async {
+    final v = widget.v;
+    final ok = await confirmDelete(
+      context,
+      title: 'Futa ${v.name}?',
+      message: '${v.name} itaondolewa kwenye stock. Mauzo na risiti za zamani hazigusi.',
+    );
+    if (!ok || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final np = await Api.i.deleteStockVariant(v.id);
+      if (mounted) Navigator.pop(context, np);
+    } catch (e) {
+      if (mounted) setState(() => _error = e is ApiException ? e.message : '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _save() async {
     final v = widget.v;
     final q = parseMoney(_qty.text), b = parseMoney(_buy.text), s = parseMoney(_sell.text);
@@ -419,7 +475,16 @@ class _EditVariantDialogState extends State<_EditVariantDialog> {
               onSubmitted: (_) => _save()),
         ]),
         const SizedBox(height: 10),
-        Align(alignment: Alignment.centerRight, child: PrimaryButton('Hifadhi', busy: _busy, onTap: _changed ? _save : null)),
+        Row(children: [
+          SmallButton(
+            'Futa',
+            color: C.red,
+            icon: const AppIcon(AppIcons.trash, size: 15, color: C.red),
+            onTap: _busy ? null : _delete,
+          ),
+          const Spacer(),
+          PrimaryButton('Hifadhi', busy: _busy, onTap: _changed ? _save : null),
+        ]),
         if (_error != null) ErrorText(_error!),
       ]),
     );

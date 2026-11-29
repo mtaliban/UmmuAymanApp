@@ -74,6 +74,8 @@ abstract class Api {
   Future<DailySheet> updateLine(String date, String id, {int? qty, int? selling, int? buying}); // S3
   Future<DailySheet> addExpense(String date, String name, int amount); // S4
   Future<DailySheet> updateExpense(String date, String id, {String? name, int? amount}); // S5
+  Future<DailySheet> deleteLine(String date, String id); // S3b DELETE /daily/{date}/lines/{id}
+  Future<DailySheet> deleteExpense(String date, String id); // S5b DELETE /daily/{date}/expenses/{id}
   Future<DailySheet> closeDay(String date); // S6 Hifadhi
   Future<DailySheet> scanNotebook(String date, File image); // S13 POST /daily/{date}/scan
   Future<DailySheet> reopenDay(String date); // S7 Hariri
@@ -381,6 +383,14 @@ class HttpApi extends Api {
         if (name != null) 'name': name,
         if (amount != null) 'amount': amount,
       })));
+
+  @override
+  Future<DailySheet> deleteLine(String date, String id) async =>
+      DailySheet.fromJson(_m(await _send('DELETE', '/daily/$date/lines/$id')));
+
+  @override
+  Future<DailySheet> deleteExpense(String date, String id) async =>
+      DailySheet.fromJson(_m(await _send('DELETE', '/daily/$date/expenses/$id')));
 
   @override
   Future<DailySheet> closeDay(String date) async => DailySheet.fromJson(_m(await _send('POST', '/daily/$date/close')));

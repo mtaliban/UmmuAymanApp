@@ -28,9 +28,9 @@ import 'receipts_screen.dart';
 ///
 /// API: S1 GET /daily/{date} · S0 GET /products/search-list · S2 POST lines ·
 /// S3 PATCH lines/{id} · S4 POST expenses · S5 PATCH expenses/{id} ·
-/// S6 close (Hifadhi) · S7 reopen (Hariri). Kila jibu linachorwa moja kwa moja.
-///
-/// Hakuna kufuta, hakuna "nje ya stock", hakuna ukaguzi wa idadi dhidi ya zipo.
+/// S6 close (Hifadhi) · S7 reopen (Hariri) · S3b/S5b kufuta mstari/gharama.
+/// Kila jibu linachorwa moja kwa moja. Hakuna "nje ya stock", hakuna ukaguzi
+/// wa idadi dhidi ya zipo.
 class SalesScreen extends StatefulWidget {
   final String? date; // null = leo · "YYYY-MM-DD" = siku ya Historia
   const SalesScreen({super.key, this.date});
@@ -355,6 +355,24 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver impleme
     });
     _focusSoon(_eF);
     _keepAbove(target: _expKey);
+  }
+
+  /// S3b / S5b — kufuta mstari au gharama: thibitisha kwanza, kisha DELETE.
+  Future<void> _deleteEditing() async {
+    final l = _editLine, e = _editExp;
+    if ((l == null && e == null) || _busy) return;
+    final isLine = l != null;
+    final name = (l?.name ?? e!.name).trim();
+    final ok = await confirmDelete(
+      context,
+      title: isLine ? 'Futa mauzo haya?' : 'Futa gharama hii?',
+      message: isLine
+          ? '$name itaondolewa kwenye mauzo ya siku hii; stock yake inarudi.'
+          : '$name itaondolewa kwenye gharama za siku hii.',
+    );
+    if (!ok || !mounted) return;
+    final done = await _run(() => isLine ? Api.i.deleteLine(_day, l.id) : Api.i.deleteExpense(_day, e!.id));
+    if (done && mounted) _close();
   }
 
   void _close() {
@@ -1020,14 +1038,35 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver impleme
             ),
           ),
           const SizedBox(width: 10),
+          if (editing) ...[
+            _futaBtn(),
+            const SizedBox(width: 8),
+          ],
           _NextBtn(label: editing ? 'Hifadhi' : 'Next', onTap: _canNext ? _next : null),
         ]),
       );
 
   /// Next/Hifadhi chini ya fields, upana wote wa dirisha.
+  /// Wakati wa kurekebisha, "Futa" nyekundu inakaa kando yake.
   Widget _nextRow(bool editing) => Padding(
         padding: const EdgeInsets.only(top: 10),
-        child: _NextBtn(label: editing ? 'Hifadhi' : 'Next', wide: true, onTap: _canNext ? _next : null),
+        child: Row(children: [
+          if (editing) ...[
+            _futaBtn(),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: _NextBtn(label: editing ? 'Hifadhi' : 'Next', wide: true, onTap: _canNext ? _next : null),
+          ),
+        ]),
+      );
+
+  Widget _futaBtn() => SmallButton(
+        'Futa',
+        onTap: _busy ? null : _deleteEditing,
+        color: C.red,
+        height: 34,
+        icon: const AppIcon(AppIcons.trash, size: 15, color: C.red),
       );
 
   Variant? _stockOf(SaleLine? l) {

@@ -430,6 +430,33 @@ class MockApi extends Api {
   }
 
   @override
+  Future<DailySheet> deleteLine(String date, String id) async {
+    final d = _editable(date);
+    final i = _idx(id);
+    if (i < 0 || i >= d.lines.length) throw ApiException('Haipo', 404);
+    final l = d.lines.removeAt(i);
+    // Stock inarudi kama ilipunguzwa na mstari huu.
+    if (l.variantId.isNotEmpty) {
+      for (final v in _allVariants) {
+        if (v.id == l.variantId) {
+          v.qty += l.qty;
+          break;
+        }
+      }
+    }
+    return daySheet(date);
+  }
+
+  @override
+  Future<DailySheet> deleteExpense(String date, String id) async {
+    final d = _editable(date);
+    final i = _idx(id);
+    if (i < 0 || i >= d.expenses.length) throw ApiException('Haipo', 404);
+    d.expenses.removeAt(i);
+    return daySheet(date);
+  }
+
+  @override
   Future<DailySheet> closeDay(String date) async {
     final dt = DateTime.tryParse(date) ?? _today;
     final d = _daily.putIfAbsent(iso(dt), () => _Day([], [], null));
