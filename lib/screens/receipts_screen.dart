@@ -17,6 +17,7 @@ import '../widgets/app_nav.dart';
 import '../widgets/day_picker_dialog.dart';
 import '../widgets/offline_note.dart';
 import '../widgets/ui.dart';
+import 'pin_screen.dart';
 
 /// RISITI (T01–T10)
 ///
@@ -86,6 +87,38 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
 
   /// Shell inaiita ukirudi kwenye tab ya Risiti.
   void onTabShown() => _load();
+
+  /// Kitufe cha tarehe: 📅 Jumatano, 29 Nov 2026 ▾ — kinabadilisha
+  /// `GET /receipts?date=`.
+  Widget _dateChip() {
+    final today = _day == dayOnly(DateTime.now());
+    return InkWell(
+      onTap: _open ? null : _pickDay,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 3, 6, 3),
+        decoration: BoxDecoration(color: C.blue2, borderRadius: BorderRadius.circular(8)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const AppIcon(AppIcons.calendar, size: 15, color: C.blue),
+          const SizedBox(width: 5),
+          Text(today ? dateLong(_day) : '${_day.day} ${monthShort(_day)} ${_day.year}',
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.blue)),
+          const SizedBox(width: 2),
+          const AppIcon(AppIcons.chevronDown, size: 15, color: C.blue),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _pickDay() async {
+    final p = await DayPickerDialog.show(context, iso(_day));
+    if (p == null || !mounted) return;
+    setState(() {
+      _day = dayOnly(DateTime.parse(p));
+      _loading = true;
+    });
+    await _load();
+  }
 
   Future<void> _load() async {
     try {
@@ -244,7 +277,7 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
       backgroundColor: Colors.white,
       appBar: pageBar(
         'Risiti',
-        subtitle: dateLong(_day),
+        subtitleWidget: _dateChip(),
         drop: true,
         center: true,
         action: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -747,9 +780,17 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
       setState(() => _r = nr);
       HomeBus.refresh();
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (!mounted) return;
+      if (e is ApiException && e.status == 401) {
+        _toPin();
+        return;
+      }
+      showError(context, e);
     }
   }
+
+  void _toPin() =>
+      Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const PinScreen()), (_) => false);
 
   /// Futa risiti yote (stock inarudi) — kisha rudi kwenye orodha.
   Future<void> _deleteWhole() async {
@@ -767,7 +808,12 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
       HomeBus.refresh();
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (!mounted) return;
+      if (e is ApiException && e.status == 401) {
+        _toPin();
+        return;
+      }
+      showError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1237,7 +1283,13 @@ class _ItemsEditorState extends State<_ItemsEditor> {
       setState(() => _r = r);
       HomeBus.refresh();
     } on ApiException catch (e) {
-      if (mounted) setState(() => _err = e.message);
+      if (!mounted) return;
+      if (e.status == 401) {
+        Navigator.of(context, rootNavigator: true)
+            .pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const PinScreen()), (_) => false);
+        return;
+      }
+      setState(() => _err = e.message);
     } catch (e) {
       if (mounted) setState(() => _err = '$e');
     } finally {
@@ -1253,6 +1305,12 @@ class _ItemsEditorState extends State<_ItemsEditor> {
     if (res == null || !mounted) return;
     final id = it.id.isEmpty ? '$index' : it.id;
     if (res.action == 'delete') {
+      final ok = await confirmDelete(
+        context,
+        title: 'Futa bidhaa hii?',
+        message: '${it.name} itaondolewa kwenye risiti na stock yake itarudi.',
+      );
+      if (!ok || !mounted) return;
       await _run(() => Api.i.deleteReceiptItem(_r.id, id));
     } else {
       await _run(() => Api.i.updateReceiptItem(_r.id, id, qty: res.qty, price: res.price, discount: res.discount));
