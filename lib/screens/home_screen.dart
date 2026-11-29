@@ -106,9 +106,13 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Kitufe cha tarehe: 📅 Jumatano, 29 Nov 2026 ▾
+  /// Tarehe inaonyesha siku ya data iliyopakiwa. `GET /home` bila tarehe
+  /// hurudisha siku ya mwisho yenye mauzo — ikiwa leo hakuna mauzo bado,
+  /// ni jana; kichwa kisidai leo wakati kadi ni ya jana.
   Widget _dateChip() {
-    final d = DateTime.parse(_day);
-    final txt = _isToday ? dateLong(d) : '${d.day} ${monthShort(d)} ${d.year}';
+    final d = _h?.day ?? DateTime.parse(_day);
+    final isToday = dayOnly(d) == dayOnly(DateTime.now());
+    final txt = isToday ? dateLong(d) : '${d.day} ${monthShort(d)} ${d.year}';
     return InkWell(
       onTap: _pickDay,
       borderRadius: BorderRadius.circular(8),
@@ -127,7 +131,9 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pickDay() async {
-    final p = await DayPickerDialog.show(context, _day);
+    // Fungua kwenye siku inayoonekana (si `_day` ambayo inaweza kuwa leo tupu).
+    final shown = _h?.day;
+    final p = await DayPickerDialog.show(context, shown == null ? _day : iso(shown));
     if (p == null || p == _day || !mounted) return;
     setState(() {
       _day = p;
