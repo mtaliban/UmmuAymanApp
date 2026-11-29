@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import 'swipe_to_delete.dart';
 
 /// Kichwa kidogo cha jedwali: jina kushoto (herufi kubwa, kijivu),
 /// maelezo upande wa kulia — kama kwenye muundo.
@@ -99,6 +100,15 @@ class ExpenseTable extends StatelessWidget {
   final Key? totalKey;
   final Set<String?> highlight;
   final ValueChanged<Expense>? onTap;
+
+  /// Sukuma safu kushoto/kulia → futa (kama kadi za mauzo/stock).
+  final ValueChanged<Expense>? onDelete;
+
+  /// Kubonyeza kwa muda mrefu = kuchagua kwa kufuta kwa wingi.
+  final ValueChanged<Expense>? onLongPress;
+
+  /// Safu zilizochaguliwa (hali ya kufuta kwa wingi).
+  final Set<String> picked;
   const ExpenseTable({
     super.key,
     required this.rows,
@@ -108,6 +118,9 @@ class ExpenseTable extends StatelessWidget {
     this.totalKey,
     this.highlight = const {},
     this.onTap,
+    this.onDelete,
+    this.onLongPress,
+    this.picked = const {},
   });
 
   static const _cell = TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: C.ink, height: 1.25);
@@ -135,19 +148,32 @@ class ExpenseTable extends StatelessWidget {
   }
 
   Widget _row(Expense e, int i, Border bottom) {
+    final on = picked.contains(e.id);
     final row = Tbl.pair(
       Row(children: [
         SizedBox(
             width: 22,
-            child: Text('${i + 1}.', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: C.label))),
+            child: on
+                ? const Icon(Icons.check_rounded, size: 17, color: C.blue)
+                : Text('${i + 1}.', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: C.label))),
         Expanded(child: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: _cell)),
       ]),
       money(e.amount),
       _amount,
-      bg: highlight.contains(e.id) ? C.blue3 : null,
-      border: bottom,
+      bg: on || highlight.contains(e.id) ? C.blue3 : null,
+      border: on
+          ? Border(bottom: bottom.bottom, left: const BorderSide(color: C.blue, width: 3))
+          : bottom,
     );
-    if (onTap == null) return row;
-    return InkWell(onTap: () => onTap!(e), child: row);
+    Widget out = row;
+    if (onTap != null || onLongPress != null) {
+      out = InkWell(
+        onTap: onTap == null ? null : () => onTap!(e),
+        onLongPress: onLongPress == null ? null : () => onLongPress!(e),
+        child: out,
+      );
+    }
+    if (onDelete == null) return out;
+    return SwipeToDelete(radius: 0, onDeleted: () => onDelete!(e), child: out);
   }
 }

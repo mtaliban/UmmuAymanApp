@@ -10,7 +10,16 @@ class SwipeToDelete extends StatefulWidget {
   final Widget child;
   final VoidCallback onDeleted;
   final bool enabled;
-  const SwipeToDelete({super.key, required this.child, required this.onDeleted, this.enabled = true});
+
+  /// Kona za kitufe chekundu (0 kwa safu za jedwali).
+  final double radius;
+  const SwipeToDelete({
+    super.key,
+    required this.child,
+    required this.onDeleted,
+    this.enabled = true,
+    this.radius = 12,
+  });
 
   @override
   State<SwipeToDelete> createState() => _SwipeToDeleteState();
@@ -43,9 +52,9 @@ class _SwipeToDeleteState extends State<SwipeToDelete> {
                 width: w,
                 height: double.infinity,
                 child: DecoratedBox(
-                  decoration: BoxDecoration(color: _red, borderRadius: BorderRadius.circular(12)),
+                  decoration: BoxDecoration(color: _red, borderRadius: BorderRadius.circular(widget.radius)),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(widget.radius),
                     child: Row(
                       mainAxisAlignment: right ? MainAxisAlignment.start : MainAxisAlignment.end,
                       children: [

@@ -65,9 +65,23 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
   /// Kosa la foleni ya Awamu 2 (server ilikataa kitendo) — maandishi mekundu.
   String? _outboxError;
 
-  /// Mstari/gharama ya ndani imebadilishwa kwa mkono (bila mtandao).
-  bool _patched = false;
   Variant? _sel;
+
+  // ---- kufuta kwa wingi: gandamiza kadi/safu, chagua, kisha futa zote
+  bool _selecting = false, _deletingMany = false;
+  final Set<String> _picked = {};
+
+  // ---- uandishi wa papo hapo: kadi inaonekana kabla server hajajibu
+  final List<SaleLine> _tmpLines = [];
+  final List<Expense> _tmpExps = [];
+  int _tmpSeq = 0;
+
+  /// Namba ya ombi la mwisho lililowekwa kwenye ukurasa — jibu la zamani
+  /// lisije likafuta jibu jipya.
+  int _writeSeq = 0, _appliedSeq = 0;
+
+  String _tmpId() => 't:${_tmpSeq++}';
+  bool _isTemp(String id) => id.startsWith('t:');
 
   final _q = TextEditingController();
   final _qty = TextEditingController();
@@ -325,7 +339,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       });
 
   Future<void> _openEditLine(SaleLine l) async {
-    if (l.id.startsWith('p:')) return; // bado haijatumwa — isirekebishwe
+    if (l.id.startsWith('p:') || _isTemp(l.id)) return; // bado haijatumwa
     await _ensureOpen();
     if (!mounted || !_openAllowed) return;
     setState(() {
@@ -344,7 +358,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
   }
 
   Future<void> _openEditExp(Expense e) async {
-    if (e.id.startsWith('p:')) return; // bado haijatumwa — isirekebishwe
+    if (e.id.startsWith('p:') || _isTemp(e.id)) return; // bado haijatumwa
     await _ensureOpen();
     if (!mounted || !_openAllowed) return;
     setState(() {
@@ -417,20 +431,28 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     }
   }
 
-  /// DaySheet inayoonyeshwa: ile ya server + yale bado hayajatumwa (Awamu 2).
-  /// Mistari ya foleni ina id `p:<client_id>` — ndiyo alama ya kitone kijivu.
+  /// DaySheet inayoonyeshwa: ile ya server + yale bado hayajatumwa (Awamu 2)
+  /// + yale yanayoonyeshwa papo hapo (`t:`), bila yaliyofichwa kwa kufutwa.
+  /// Muhtasari (Hesabu ya leo) unahesabiwa kutoka safu zinazoonekana — hivyo
+  /// ukifuta gharama ya mwisho, hesabu zote za chini zinapotea papo hapo.
   DailySheet? get _sheet {
     final d = _d;
     if (d == null) return null;
     final lines = Outbox.pendingBodies('/daily/$_day/lines');
     final exps = Outbox.pendingBodies('/daily/$_day/expenses');
-    if (lines.isEmpty && exps.isEmpty && !_patched) return d;
-    // Muhtasari wa server haujui mistari ya foleni: tunahesabu hapa.
     return DailySheet(
       date: d.date,
-      receiptLines: d.receiptLines,
-      lines: [...d.lines, for (final b in lines) _pendingLine(b)],
-      expenses: [...d.expenses, for (final b in exps) _pendingExpense(b)],
+      receiptLines: d.receiptLines.where((l) => !hidden.contains(l.id)).toList(),
+      lines: [
+        ...d.lines.where((l) => !hidden.contains(l.id)),
+        for (final b in lines) _pendingLine(b),
+        ..._tmpLines,
+      ],
+      expenses: [
+        ...d.expenses.where((e) => !hidden.contains(e.id)),
+        for (final b in exps) _pendingExpense(b),
+        ..._tmpExps,
+      ],
       savedAt: d.savedAt,
     );
   }
@@ -481,43 +503,63 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
 
   /// Kuandika kwa server. Kikikosa mtandao, kitendo kinaingia kwenye foleni na
   /// kadi inaonekana papo hapo (Awamu 2).
-  Future<({bool ok, bool queued, PendingOp? op})> _write(
+  /// [quiet] = ombi linaenda nyuma ya pazia: fomu haisubiri (Next inabaki
+  /// tayari kwa bidhaa inayofuata).
+  Future<({bool ok, bool queued, PendingOp? op, DailySheet? sheet})> _write(
     Future<DailySheet> Function() call,
     String method,
     String path,
     Map<String, dynamic> body,
-    String label,
-  ) async {
+    String label, {
+    bool quiet = false,
+  }) async {
+    final seq = ++_writeSeq;
     setState(() {
-      _busy = true;
       _error = null;
+      if (!quiet) _busy = true;
     });
     try {
       final d = await call();
-      if (mounted) setState(() => _d = d);
+      if (mounted) {
+        setState(() {
+          if (seq > _appliedSeq) {
+            _appliedSeq = seq;
+            _applyServer(d);
+          }
+        });
+      }
       HomeBus.refresh();
-      return (ok: true, queued: false, op: null);
+      return (ok: true, queued: false, op: null, sheet: d);
     } on ApiException catch (e) {
       if (e.status == 401) {
         _toPin();
-        return (ok: false, queued: false, op: null);
+        return (ok: false, queued: false, op: null, sheet: null);
       }
       if (e.status != 0) {
         if (mounted) setState(() => _error = e.message);
-        return (ok: false, queued: false, op: null);
+        return (ok: false, queued: false, op: null, sheet: null);
       }
       final op = await Outbox.add(method, path, body, label: label);
       if (mounted) setState(() {});
       HomeBus.refresh();
-      return (ok: false, queued: true, op: op);
+      return (ok: false, queued: true, op: op, sheet: null);
     } catch (_) {
       final op = await Outbox.add(method, path, body, label: label);
       if (mounted) setState(() {});
       HomeBus.refresh();
-      return (ok: false, queued: true, op: op);
+      return (ok: false, queued: true, op: op, sheet: null);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && !quiet) setState(() => _busy = false);
     }
+  }
+
+  /// Jibu la server linachukua nafasi ya kile kilichoonyeshwa papo hapo;
+  /// kadi za papo hapo zilizokwisha fika server zinaondolewa (zisijirudie).
+  void _applyServer(DailySheet d) {
+    _tmpLines.removeWhere((o) =>
+        d.lines.any((l) => l.name == o.name && l.qty == o.qty && l.selling == o.selling && l.buying == o.buying));
+    _tmpExps.removeWhere((o) => d.expenses.any((e) => e.name == o.name && e.amount == o.amount));
+    _d = d;
   }
 
   void _pick(Variant v) {
@@ -538,6 +580,21 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     if (_editLine != null) {
       final l = _editLine!;
       final q = parseMoney(_qty.text), p = parseMoney(_price.text), b = parseMoney(_buy.text);
+      // Kadi inaonyesha namba mpya PAPO HAPO; jibu la server linasahihisha.
+      final i = _d?.lines.indexOf(l) ?? -1;
+      final before = i < 0 ? null : _d!.lines[i];
+      if (i >= 0) {
+        setState(() => _d!.lines[i] = SaleLine(
+              id: l.id,
+              variantId: l.variantId,
+              name: l.name,
+              qty: q,
+              selling: p,
+              buying: b,
+              receiptNo: l.receiptNo,
+              receiptId: l.receiptId,
+            ));
+      }
       final r = await _write(
         () => Api.i.updateLine(_day, l.id, qty: q, selling: p, buying: b == l.buying ? null : b),
         'PATCH',
@@ -545,22 +602,9 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
         {'qty': q, 'selling': p, if (b != l.buying) 'buying': b},
         'Mauzo ya ${l.name}',
       );
-      if (r.queued) {
-        // Bila mtandao: kadi inaonyesha namba mpya papo hapo.
-        final i = _d?.lines.indexOf(l) ?? -1;
-        if (i >= 0) {
-          _d!.lines[i] = SaleLine(
-            id: l.id,
-            variantId: l.variantId,
-            name: l.name,
-            qty: q,
-            selling: p,
-            buying: b,
-            receiptNo: l.receiptNo,
-            receiptId: l.receiptId,
-          );
-          _patched = true;
-        }
+      // Ombi halikukubaliwa: rudisha kadi kwenye ya awali.
+      if (!r.ok && !r.queued && before != null && mounted) {
+        setState(() => _d!.lines[i] = before);
       }
       if (r.ok || r.queued) _close();
       return;
@@ -570,6 +614,12 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     if (_editExp != null) {
       final e = _editExp!;
       final nm = _eName.text.trim(), amt = parseMoney(_eAmt.text);
+      // Safu inabadilika PAPO HAPO; jibu la server linasahihisha.
+      final i = _d?.expenses.indexOf(e) ?? -1;
+      final before = i < 0 ? null : _d!.expenses[i];
+      if (i >= 0) {
+        setState(() => _d!.expenses[i] = Expense(id: e.id, name: nm, amount: amt, extra: e.extra));
+      }
       final r = await _write(
         () => Api.i.updateExpense(_day, e.id, name: nm, amount: amt),
         'PATCH',
@@ -577,12 +627,8 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
         {'name': nm, 'amount': amt},
         'Gharama ya $nm',
       );
-      if (r.queued) {
-        final i = _d?.expenses.indexOf(e) ?? -1;
-        if (i >= 0) {
-          _d!.expenses[i] = Expense(id: e.id, name: nm, amount: amt, extra: e.extra);
-          _patched = true;
-        }
+      if (!r.ok && !r.queued && before != null && mounted) {
+        setState(() => _d!.expenses[i] = before);
       }
       if (r.ok || r.queued) _close();
       return;
@@ -591,44 +637,57 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     // M08–M09 Gharama -> S4 (bila mtandao: foleni)
     if (_tab == _Tab.gharama) {
       final nm = _eName.text.trim(), amt = parseMoney(_eAmt.text);
+      // Safu inaonekana PAPO HAPO; fomu inabaki tayari kwa gharama inayofuata.
+      final tmp = Expense(id: _tmpId(), name: nm, amount: amt);
+      setState(() {
+        _tmpExps.add(tmp);
+        _newExpId = tmp.id;
+        _eName.clear();
+        _eAmt.clear();
+      });
+      _eF.requestFocus();
+      _keepAbove(target: _expKey);
       final r = await _write(
         () => Api.i.addExpense(_day, nm, amt),
         'POST',
         '/daily/$_day/expenses',
         {'name': nm, 'amount': amt},
         'Gharama ya $nm',
+        quiet: true,
       );
-      if (!r.ok && !r.queued) return;
+      if (!mounted) return;
       setState(() {
-        _newExpId = r.ok ? _d!.expenses.last.id : 'p:${r.op!.id}';
-        _eName.clear();
-        _eAmt.clear();
+        _tmpExps.removeWhere((t) => t.id == tmp.id);
+        if (r.ok) {
+          _newExpId = (r.sheet?.expenses.isNotEmpty ?? false) ? r.sheet!.expenses.last.id : null;
+        } else if (r.queued) {
+          _newExpId = 'p:${r.op!.id}';
+        } else {
+          _newExpId = null;
+        }
       });
-      _eF.requestFocus();
       _keepAbove(target: _expKey);
       return;
     }
 
     // M05 / M07 Bidhaa -> S2 (bila mtandao: foleni)
     final qty = parseMoney(_qty.text), price = parseMoney(_price.text), buy = parseMoney(_buy.text);
+    final vid = _sel?.id;
     final changedBuy = _sel == null || buy != _sel!.buying;
     final name = _sel?.name ?? _q.text.trim();
-    final r = await _write(
-      () => Api.i.addLine(_day, variantId: _sel?.id, name: name, qty: qty, selling: price, buying: changedBuy ? buy : null),
-      'POST',
-      '/daily/$_day/lines',
-      {
-        'variant_id': _sel?.id,
-        if (_sel == null) 'name': name,
-        'qty': qty,
-        'selling': price,
-        if (changedBuy) 'buying': buy,
-      },
-      'Mauzo ya $name',
+    final buying = changedBuy ? buy : (_sel?.buying ?? buy);
+    // Kadi inaonekana PAPO HAPO; fomu inabaki tayari kwa bidhaa inayofuata.
+    final tmp = SaleLine(
+      id: _tmpId(),
+      variantId: vid ?? '',
+      name: name,
+      qty: qty,
+      selling: price,
+      buying: buying,
     );
-    if (!r.ok && !r.queued) return;
     setState(() {
-      _newLineId = r.ok ? _d!.lines.last.id : 'p:${r.op!.id}';
+      _tmpLines.add(tmp);
+      _newLineId = tmp.id;
       _sel = null;
       _q.clear();
       _qty.clear();
@@ -636,6 +695,32 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       _buy.clear();
     });
     _qF.requestFocus();
+    _keepAbove();
+    final r = await _write(
+      () => Api.i.addLine(_day, variantId: vid, name: name, qty: qty, selling: price, buying: changedBuy ? buy : null),
+      'POST',
+      '/daily/$_day/lines',
+      {
+        'variant_id': vid,
+        if (vid == null) 'name': name,
+        'qty': qty,
+        'selling': price,
+        if (changedBuy) 'buying': buy,
+      },
+      'Mauzo ya $name',
+      quiet: true,
+    );
+    if (!mounted) return;
+    setState(() {
+      _tmpLines.removeWhere((t) => t.id == tmp.id);
+      if (r.ok) {
+        _newLineId = (r.sheet?.lines.isNotEmpty ?? false) ? r.sheet!.lines.last.id : null;
+      } else if (r.queued) {
+        _newLineId = 'p:${r.op!.id}';
+      } else {
+        _newLineId = null;
+      }
+    });
     _keepAbove();
     if (r.ok) {
       Api.i.searchList().then((v) {
@@ -737,13 +822,13 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     }
     for (final l in d.lines) {
       if (hidden.contains(l.id)) continue;
-      final pending = l.id.startsWith('p:');
+      final pending = l.id.startsWith('p:') || _isTemp(l.id);
       out.add(Padding(
         padding: const EdgeInsets.only(bottom: 8),
         // Kama Stock: sukuma kadi kushoto/kulia → Futa (Kadi haijatumwa
-        // server bado, hiyo haisukumwi).
+        // server bado, hiyo haisukumwi). Gandamiza → kuchagua.
         child: SwipeToDelete(
-          enabled: !_open && !pending,
+          enabled: !_open && !pending && !_selecting,
           onDeleted: () => _deleteLine(l),
           child: SaleCard(
             rank: _isToday ? ++n : null,
@@ -752,14 +837,104 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
             cols: _cols(l),
             pending: pending,
             pad: 0,
+            selected: _picked.contains(l.id),
             highlight: l.id == _newLineId || l.id == _editLine?.id || l.id == restoredId,
-            onTap: pending || !_filled ? null : () => _openEditLine(l),
+            onLongPress: pending || _open ? null : () => _togglePick(l.id),
+            onTap: _selecting
+                ? (pending ? null : () => _togglePick(l.id))
+                : (pending || !_filled ? null : () => _openEditLine(l)),
           ),
         ),
       ));
     }
     return out;
   }
+
+  // ------------------------------------------------------------ kufuta kwa wingi
+
+  /// Gandamiza kadi/safu → unaanza kuchagua; gusa tena kuachana nayo.
+  void _togglePick(String id) {
+    setState(() {
+      if (!_selecting) {
+        _selecting = true;
+        _picked
+          ..clear()
+          ..add(id);
+        return;
+      }
+      if (!_picked.remove(id)) _picked.add(id);
+      if (_picked.isEmpty) _selecting = false;
+    });
+  }
+
+  void _cancelPick() => setState(() {
+        _selecting = false;
+        _picked.clear();
+      });
+
+  /// Futa zote zilizochaguliwa — MOJA baada ya nyingine (mauzo, kisha gharama).
+  Future<void> _deletePicked() async {
+    if (_picked.isEmpty || _deletingMany) return;
+    final ids = [..._picked];
+    final lines = ids.where((x) => !x.startsWith('e:')).toList();
+    final exps = ids.where((x) => x.startsWith('e:')).map((x) => x.substring(2)).toList();
+    final ok = await confirmDelete(
+      context,
+      title: 'Futa ${ids.length} zilizochaguliwa?',
+      message: 'Zitafutwa moja baada ya nyingine; stock ya bidhaa zilizochaguliwa inarudi.',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _deletingMany = true);
+    try {
+      if (_saved) await Api.i.reopenDay(_day); // siku iliyohifadhiwa ifunguliwe
+      for (final id in lines) {
+        final d = await Api.i.deleteLine(_day, id);
+        if (!mounted) return;
+        setState(() {
+          _applyServer(d);
+          _picked.remove(id);
+        });
+      }
+      for (final id in exps) {
+        final d = await Api.i.deleteExpense(_day, id);
+        if (!mounted) return;
+        setState(() {
+          _applyServer(d);
+          _picked.remove('e:$id');
+        });
+      }
+      HomeBus.refresh();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.status == 401) {
+        _toPin();
+        return;
+      }
+      showError(context, e);
+    } catch (_) {
+      if (mounted) showErrorDialog(context, 'Hakuna mtandao — jaribu tena');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _deletingMany = false;
+          _selecting = false;
+          _picked.clear();
+        });
+        _load();
+      }
+    }
+  }
+
+  /// Kufuta gharama kwa kusukuma safu yake (kama kadi za mauzo/stock).
+  void _deleteExpense(Expense e) => softDelete<DailySheet>(
+        id: e.id,
+        text: 'Gharama ya ${e.name} imefutwa',
+        api: () async {
+          if (_saved) await Api.i.reopenDay(_day);
+          return Api.i.deleteExpense(_day, e.id);
+        },
+        onDone: _applyServer,
+      );
 
   /// Kufuta kwa kusukuma kadi (kama Stock): kadi inafichwa papo hapo, kisha
   /// DELETE /daily/{date}/lines/{id} inafuta kabisa. RUDISHA ikiwa bado
@@ -771,7 +946,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
           if (_saved) await Api.i.reopenDay(_day); // siku iliyohifadhiwa ifunguliwe
           return Api.i.deleteLine(_day, l.id);
         },
-        onDone: (d) => _d = d,
+        onDone: _applyServer,
       );
 
   List<(String, String)> _cols(SaleLine l) => [
@@ -806,7 +981,15 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
           _IconBtn(icon: Icons.add_rounded, filled: true, onTap: _busy ? null : _plus),
         ]),
       ),
-      bottomNavigationBar: widget.date == null ? null : const AppNav(index: 1),
+      // Vitendo (Pakua · Shiriki · Hifadhi) viko CHINI kabisa kwenye upau wao —
+      // havielei juu ya maandishi ya "Hesabu ya leo".
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (_selecting)
+          _selectBar()
+        else if (!_open && (_hasLines || _hasExp) && !_deletingMany)
+          _actionBar(),
+        if (widget.date != null) const AppNav(index: 1),
+      ]),
       body: _loading
           ? const SizedBox.expand()
           : _loadError != null
@@ -817,7 +1000,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
                   else
                     ListView(
                       controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
                       children: [
                         const OfflineNote(padding: EdgeInsets.only(bottom: 10)),
                         if (_outboxError != null) _queueError(),
@@ -833,7 +1016,13 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
                               total: d.totals.expenses,
                               totalKey: _expKey,
                               highlight: {_newExpId, _editExp?.id},
-                              onTap: _filled ? _openEditExp : null,
+                              picked: _picked
+                                  .where((x) => x.startsWith('e:'))
+                                  .map((x) => x.substring(2))
+                                  .toSet(),
+                              onTap: _filled && !_selecting ? _openEditExp : null,
+                              onLongPress: _open ? null : (e) => _togglePick('e:${e.id}'),
+                              onDelete: _filled && !_selecting ? _deleteExpense : null,
                             ),
                           ),
                         if (!_open && (_hasLines || _hasExp)) ...[
@@ -849,8 +1038,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
                         if (_open) const SizedBox(height: 420),
                       ],
                     ),
-                  if (!_open && (_hasLines || _hasExp)) _actions(),
-                  undoBar(bottom: 60),
+                  undoBar(),
                   if (_open) _window(),
                 ]),
     );
@@ -876,12 +1064,12 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     );
   }
 
-  /// Upau wa vitendo: unakaa juu ya menyu ya chini, upande wa kulia.
+  /// Upau wa vitendo — umekaa CHINI (hauelei juu ya maandishi).
   /// Siku ya historia: Pakua na Shiriki tu (hakuna Hifadhi).
-  Widget _actions() => Positioned(
-        right: 16,
-        bottom: 12,
-        child: Row(children: [
+  Widget _actionBar() => Container(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: C.line))),
+        child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
           _IconBtn(svg: AppIcons.download, size: 40, onTap: _pdfBusy ? null : () => _pdf(downloadDayPdf)),
           const SizedBox(width: 8),
           _IconBtn(svg: AppIcons.share2, size: 40, onTap: _pdfBusy ? null : () => _pdf(shareDayPdf)),
@@ -889,6 +1077,29 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
             const SizedBox(width: 8),
             _IconBtn(svg: AppIcons.save, size: 40, filled: true, onTap: _busy ? null : _closeDay),
           ],
+        ]),
+      );
+
+  /// Upau wa uchaguzi: ngapi zimechaguliwa · Ghairi · Futa.
+  Widget _selectBar() => Container(
+        padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: C.line))),
+        child: Row(children: [
+          Expanded(
+            child: Text('${_picked.length} zimechaguliwa',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: C.ink)),
+          ),
+          SmallButton('Ghairi', onTap: _deletingMany ? null : _cancelPick),
+          const SizedBox(width: 8),
+          SmallButton(
+            'Futa',
+            color: C.red,
+            busy: _deletingMany,
+            icon: const AppIcon(AppIcons.trash, size: 15, color: C.red),
+            onTap: _picked.isEmpty || _deletingMany ? null : _deletePicked,
+          ),
         ]),
       );
 

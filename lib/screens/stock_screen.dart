@@ -4,6 +4,7 @@ import '../api/api.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../utils/home_bus.dart';
 import '../widgets/offline_note.dart';
 import '../widgets/swipe_to_delete.dart';
 import '../widgets/ui.dart';
@@ -31,6 +32,11 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
   String? _newId;
   int? _newRow;
   bool _adding = false;
+
+  // ---- kufuta kwa wingi: gandamiza kadi, chagua, kisha futa zote
+  bool _selecting = false, _deletingMany = false;
+  final Set<String> _picked = {};
+  final Set<String> _bulkGone = {}; // zinafutwa sasa (zinaondoka moja baada ya nyingine)
   final _listKey = GlobalKey();
   final _gridKey = GlobalKey();
   final _sc = ScrollController();
@@ -51,7 +57,8 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
 
   /// Muhtasari wa juu unajirekebisha papo hapo (bila kusubiri server).
   ({int products, int variants, int qty, int capital}) get _sum {
-    final all = (_last?.items ?? const <StockItem>[]).where((p) => !hidden.contains(p.id));
+    final all = (_last?.items ?? const <StockItem>[])
+        .where((p) => !hidden.contains(p.id) && !_bulkGone.contains(p.id));
     return (
       products: all.length,
       variants: all.fold(0, (a, p) => a + p.variants),
@@ -70,6 +77,67 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
           _f = Future.value(s);
         },
       );
+
+  // ------------------------------------------------------------ kufuta kwa wingi
+
+  /// Gandamiza kadi → unaanza kuchagua; gusa tena kuachana nayo.
+  void _togglePick(String id) {
+    setState(() {
+      if (!_selecting) {
+        _selecting = true;
+        _picked
+          ..clear()
+          ..add(id);
+        return;
+      }
+      if (!_picked.remove(id)) _picked.add(id);
+      if (_picked.isEmpty) _selecting = false;
+    });
+  }
+
+  void _cancelPick() => setState(() {
+        _selecting = false;
+        _picked.clear();
+      });
+
+  /// Futa zote zilizochaguliwa — MOJA baada ya nyingine; kila moja inaondoka
+  /// kwenye orodha mara server ikiikubali.
+  Future<void> _deletePicked() async {
+    if (_picked.isEmpty || _deletingMany) return;
+    final ids = [..._picked];
+    final ok = await confirmDelete(
+      context,
+      title: 'Futa bidhaa ${ids.length}?',
+      message: 'Zitafutwa moja baada ya nyingine, pamoja na aina zake zote; stock yao yote itaondolewa.',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _deletingMany = true);
+    StockList? last;
+    try {
+      for (final id in ids) {
+        last = await Api.i.deleteStockProduct(id);
+        if (!mounted) return;
+        setState(() => _bulkGone.add(id));
+      }
+      HomeBus.refresh();
+    } catch (e) {
+      if (mounted) showErrorDialog(context, e is ApiException ? e.message : 'Hakuna mtandao — jaribu tena');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _deletingMany = false;
+          _selecting = false;
+          _picked.clear();
+          _bulkGone.clear();
+          if (last != null) {
+            _last = last;
+            _f = Future.value(last);
+          }
+        });
+        if (last == null) _reload();
+      }
+    }
+  }
 
   /// Sogeza ukurasa hadi kadi ya bidhaa mpya ionekane mara moja.
   /// Kadi iliyo nje ya skrini haijengwi, kwa hiyo tunatumia nafasi ya gridi
@@ -128,7 +196,23 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
               subtitle: list == null ? null : 'Bidhaa ${_sum.products} · aina ${_sum.variants}',
               drop: true,
               // Kitufe chenye maandishi: "+ Bidhaa" (outline ya accent, 40 juu).
-              action: HeaderButton('+ Bidhaa', onTap: _new),
+              action: _selecting
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      HeaderButton('Ghairi',
+                          height: 38,
+                          padding: 12,
+                          fontSize: 14,
+                          weight: FontWeight.w600,
+                          onTap: _deletingMany ? null : _cancelPick),
+                      const SizedBox(width: 8),
+                      HeaderButton('Futa ${_picked.length}',
+                          color: C.red,
+                          height: 38,
+                          padding: 12,
+                          fontSize: 14,
+                          onTap: _picked.isEmpty || _deletingMany ? null : _deletePicked),
+                    ])
+                  : HeaderButton('+ Bidhaa', onTap: _new),
             ),
             body: Column(children: [
               const OfflineNote(),
@@ -175,7 +259,7 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
                 return words.every((w) => n.any((x) => x.startsWith(w)));
               })
             : list.items)
-        .where((p) => !hidden.contains(p.id))
+        .where((p) => !hidden.contains(p.id) && !_bulkGone.contains(p.id))
         .toList();
     // Mstari wa kadi mpya (kwa ajili ya kusogeza ukurasa hadi ionekane).
     final idx = _newId == null ? -1 : shown.indexWhere((p) => p.id == _newId);
@@ -208,10 +292,15 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2, mainAxisSpacing: _tileGap, crossAxisSpacing: _tileGap, mainAxisExtent: _tileH),
           itemBuilder: (_, i) => SwipeToDelete(
-            // Haisukumwi wakati dirisha la kuandika liko wazi au wakati wa kutafuta.
-            enabled: !_adding && !searching,
+            // Haisukumwi wakati dirisha la kuandika liko wazi, wakati wa
+            // kutafuta, au wakati wa kuchagua kwa kufuta kwa wingi.
+            enabled: !_adding && !searching && !_selecting,
             onDeleted: () => _deleteProduct(shown[i]),
-            child: _tile(shown[i], highlight: shown[i].id == _newId || shown[i].id == restoredId),
+            child: _tile(
+              shown[i],
+              highlight: shown[i].id == _newId || shown[i].id == restoredId,
+              selected: _picked.contains(shown[i].id),
+            ),
           ),
         ),
       ]),
@@ -219,18 +308,24 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
     ]);
   }
 
-  Widget _tile(StockItem p, {bool highlight = false}) {
-    final hl = highlight;
+  Widget _tile(StockItem p, {bool highlight = false, bool selected = false}) {
+    final hl = highlight || selected;
     return Box(
       radius: 14,
       color: hl ? C.blue3 : null,
       border: hl ? C.blue : C.rule,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      onTap: () => _open(p),
+      onTap: _selecting ? () => _togglePick(p.id) : () => _open(p),
+      onLongPress: _selecting ? null : () => _togglePick(p.id),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         // Jina linatumia nafasi iliyobaki na mistari 2; "aina N" inabaki juu
         // kulia kwenye mstari mmoja na jina.
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (selected)
+            const Padding(
+              padding: EdgeInsets.only(right: 6, top: 2),
+              child: Icon(Icons.check_circle_rounded, size: 18, color: C.blue),
+            ),
           Expanded(
             child: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Txt.item),
           ),

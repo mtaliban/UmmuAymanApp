@@ -16,6 +16,12 @@ class SaleCard extends StatelessWidget {
   final int? profit;
   final VoidCallback? onTap;
 
+  /// Kubonyeza kwa muda mrefu = kuchagua kwa kufuta kwa wingi.
+  final VoidCallback? onLongPress;
+
+  /// Kadi imechaguliwa (hali ya kufuta kwa wingi).
+  final bool selected;
+
   /// Bado haijatumwa server (Awamu 2) — kitone kidogo cha kijivu pembeni ya jina.
   final bool pending;
 
@@ -31,6 +37,8 @@ class SaleCard extends StatelessWidget {
     this.highlight = false,
     this.profit,
     this.onTap,
+    this.onLongPress,
+    this.selected = false,
     this.pending = false,
     this.pad = 8,
   });
@@ -42,12 +50,24 @@ class SaleCard extends StatelessWidget {
       child: Box(
         radius: 12,
         onTap: onTap,
-        color: highlight ? C.blue3 : bg,
-        border: highlight ? C.blue : C.rule,
+        onLongPress: onLongPress,
+        color: highlight || selected ? C.blue3 : bg,
+        border: highlight || selected ? C.blue : C.rule,
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            if (rank != null)
+            if (selected)
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: C.blue, shape: BoxShape.circle),
+                  child: const Icon(Icons.check_rounded, size: 16, color: Colors.white),
+                ),
+              )
+            else if (rank != null)
               Padding(
                 padding: const EdgeInsets.only(right: 10),
                 child: Container(

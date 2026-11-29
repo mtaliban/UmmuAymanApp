@@ -249,7 +249,8 @@ class Box extends StatelessWidget {
   final Color? border;
   final double radius;
   final VoidCallback? onTap;
-  const Box({super.key, required this.child, this.padding = EdgeInsets.zero, this.color, this.border, this.radius = 14, this.onTap});
+  final VoidCallback? onLongPress;
+  const Box({super.key, required this.child, this.padding = EdgeInsets.zero, this.color, this.border, this.radius = 14, this.onTap, this.onLongPress});
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(radius);
@@ -258,7 +259,9 @@ class Box extends StatelessWidget {
       color: color ?? Colors.white,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: r, side: BorderSide(color: border ?? C.line)),
-      child: onTap == null ? content : InkWell(onTap: onTap, child: content),
+      child: onTap == null && onLongPress == null
+          ? content
+          : InkWell(onTap: onTap, onLongPress: onLongPress, child: content),
     );
   }
 }
