@@ -18,7 +18,9 @@ import '../widgets/app_nav.dart';
 import '../widgets/day_picker_dialog.dart';
 import '../widgets/offline_note.dart';
 import '../widgets/sale_card.dart';
+import '../widgets/swipe_to_delete.dart';
 import '../widgets/table.dart';
+import '../widgets/undo_delete.dart';
 import '../widgets/ui.dart';
 import 'history_screen.dart';
 import 'pin_screen.dart';
@@ -40,7 +42,7 @@ class SalesScreen extends StatefulWidget {
 
 enum _Tab { bidhaa, gharama }
 
-class _SalesState extends State<SalesScreen> with WidgetsBindingObserver implements TabAware {
+class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDelete implements TabAware {
   final _scroll = ScrollController();
   final _winKey = GlobalKey(), _totKey = GlobalKey(), _expKey = GlobalKey();
   late String _day = widget.date ?? todayIso();
@@ -93,6 +95,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver impleme
 
   @override
   void dispose() {
+    flushDelete(); // ukiondoka ukurasani → kilichosubiri kufutwa kinafutwa sasa
     WidgetsBinding.instance.removeObserver(this);
     Outbox.error.removeListener(_onQueueError);
     _live?.cancel();
@@ -733,19 +736,43 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver impleme
       ));
     }
     for (final l in d.lines) {
+      if (hidden.contains(l.id)) continue;
       final pending = l.id.startsWith('p:');
-      out.add(SaleCard(
-        rank: _isToday ? ++n : null,
-        title: l.name,
-        profit: l.profit,
-        cols: _cols(l),
-        pending: pending,
-        highlight: l.id == _newLineId || l.id == _editLine?.id,
-        onTap: pending || !_filled ? null : () => _openEditLine(l),
+      out.add(Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        // Kama Stock: sukuma kadi kushoto/kulia → Futa (Kadi haijatumwa
+        // server bado, hiyo haisukumwi).
+        child: SwipeToDelete(
+          enabled: !_open && !pending,
+          onDeleted: () => _deleteLine(l),
+          child: SaleCard(
+            rank: _isToday ? ++n : null,
+            title: l.name,
+            profit: l.profit,
+            cols: _cols(l),
+            pending: pending,
+            pad: 0,
+            highlight: l.id == _newLineId || l.id == _editLine?.id || l.id == restoredId,
+            onTap: pending || !_filled ? null : () => _openEditLine(l),
+          ),
+        ),
       ));
     }
     return out;
   }
+
+  /// Kufuta kwa kusukuma kadi (kama Stock): kadi inafichwa papo hapo, kisha
+  /// DELETE /daily/{date}/lines/{id} inafuta kabisa. RUDISHA ikiwa bado
+  /// ndani ya sekunde 5.
+  void _deleteLine(SaleLine l) => softDelete<DailySheet>(
+        id: l.id,
+        text: 'Mauzo ya ${l.name} yamefutwa',
+        api: () async {
+          if (_saved) await Api.i.reopenDay(_day); // siku iliyohifadhiwa ifunguliwe
+          return Api.i.deleteLine(_day, l.id);
+        },
+        onDone: (d) => _d = d,
+      );
 
   List<(String, String)> _cols(SaleLine l) => [
         ('IDADI', '${l.qty}'),
@@ -823,6 +850,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver impleme
                       ],
                     ),
                   if (!_open && (_hasLines || _hasExp)) _actions(),
+                  undoBar(bottom: 60),
                   if (_open) _window(),
                 ]),
     );

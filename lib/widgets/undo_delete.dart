@@ -69,12 +69,13 @@ mixin UndoDelete<T extends StatefulWidget> on State<T> {
   void flushDelete() => _commit?.call();
 
   /// Kibao cheusi cha chini (weka ndani ya Stack ya ukurasa).
-  Widget undoBar() => undoText == null
+  /// [bottom] inaweza kupandishwa juu ya vitufe vingine vya chini.
+  Widget undoBar({double bottom = 12}) => undoText == null
       ? const SizedBox.shrink()
       : Positioned(
           left: 12,
           right: 12,
-          bottom: 12,
+          bottom: bottom,
           child: Material(
             color: const Color(0xFF1F2937),
             elevation: 6,

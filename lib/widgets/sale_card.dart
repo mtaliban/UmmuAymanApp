@@ -18,6 +18,9 @@ class SaleCard extends StatelessWidget {
 
   /// Bado haijatumwa server (Awamu 2) — kitone kidogo cha kijivu pembeni ya jina.
   final bool pending;
+
+  /// Nafasi ya chini ya kadi (0 ikiwa imezungukwa na SwipeToDelete).
+  final double pad;
   const SaleCard({
     super.key,
     required this.title,
@@ -29,12 +32,13 @@ class SaleCard extends StatelessWidget {
     this.profit,
     this.onTap,
     this.pending = false,
+    this.pad = 8,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: EdgeInsets.only(bottom: pad),
       child: Box(
         radius: 12,
         onTap: onTap,
