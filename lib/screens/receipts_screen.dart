@@ -783,7 +783,15 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     if (r == null) return;
     final out = await showCenterDialog<Receipt>(
       context,
-      builder: (_) => _ItemsEditor(receipt: r, onDeleteReceipt: _deleteWhole),
+      builder: (_) => _ItemsEditor(
+        receipt: r,
+        onDeleteReceipt: _deleteWhole,
+        // Idadi/bei ikibadilika, risiti iliyo nyuma ya dirisha inabadilika
+        // PAPO HAPO (hata kama dirisha linafungwa kwa kugusa nje).
+        onChanged: (nr) {
+          if (mounted) setState(() => _r = nr);
+        },
+      ),
     );
     if (out != null && mounted) setState(() => _r = out);
   }
@@ -1286,7 +1294,10 @@ Future<void> copyReceiptText(Receipt r) => Clipboard.setData(ClipboardData(text:
 class _ItemsEditor extends StatefulWidget {
   final Receipt receipt;
   final Future<void> Function() onDeleteReceipt;
-  const _ItemsEditor({required this.receipt, required this.onDeleteReceipt});
+
+  /// Inaitwa kila risiti inabadilika — ukurasa wa risiti usasishwe papo hapo.
+  final ValueChanged<Receipt>? onChanged;
+  const _ItemsEditor({required this.receipt, required this.onDeleteReceipt, this.onChanged});
   @override
   State<_ItemsEditor> createState() => _ItemsEditorState();
 }
@@ -1296,15 +1307,22 @@ class _ItemsEditorState extends State<_ItemsEditor> {
   bool _busy = false;
   String? _err;
 
-  Future<void> _run(Future<Receipt> Function() f) async {
+  /// [optimistic] ni risiti inayoonyeshwa PAPO HAPO wakati ombi linaenda;
+  /// jibu la server likirudi ndilo linabaki, na ikiwa ombi limeshindwa
+  /// tunarudi kwenye [before].
+  Future<void> _run(Future<Receipt> Function() f, {Receipt? optimistic}) async {
+    final before = _r;
     setState(() {
       _busy = true;
       _err = null;
+      if (optimistic != null) _r = optimistic;
     });
+    if (optimistic != null) widget.onChanged?.call(optimistic);
     try {
       final r = await f();
       if (!mounted) return;
       setState(() => _r = r);
+      widget.onChanged?.call(r);
       HomeBus.refresh();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -1313,9 +1331,18 @@ class _ItemsEditorState extends State<_ItemsEditor> {
             .pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const PinScreen()), (_) => false);
         return;
       }
-      setState(() => _err = e.message);
+      setState(() {
+        _r = before;
+        _err = e.message;
+      });
+      widget.onChanged?.call(before);
     } catch (e) {
-      if (mounted) setState(() => _err = '$e');
+      if (!mounted) return;
+      setState(() {
+        _r = before;
+        _err = '$e';
+      });
+      widget.onChanged?.call(before);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1335,9 +1362,15 @@ class _ItemsEditorState extends State<_ItemsEditor> {
         message: '${it.name} itaondolewa kwenye risiti na stock yake itarudi.',
       );
       if (!ok || !mounted) return;
-      await _run(() => Api.i.deleteReceiptItem(_r.id, id));
+      final left = [..._r.items]..removeAt(index);
+      await _run(() => Api.i.deleteReceiptItem(_r.id, id), optimistic: _r.withItems(left));
     } else {
-      await _run(() => Api.i.updateReceiptItem(_r.id, id, qty: res.qty, price: res.price, discount: res.discount));
+      final items = [..._r.items];
+      items[index] = items[index].copyWith(qty: res.qty, price: res.price, discount: res.discount);
+      await _run(
+        () => Api.i.updateReceiptItem(_r.id, id, qty: res.qty, price: res.price, discount: res.discount),
+        optimistic: _r.withItems(items),
+      );
     }
   }
 

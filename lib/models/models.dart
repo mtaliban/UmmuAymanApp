@@ -300,6 +300,19 @@ class ReceiptItem {
         buying: _i(j['buying']),
         amount: j['amount'] == null ? null : _i(j['amount']),
       );
+  /// Nakala yenye idadi/bei/punguzo mpya (`amount` inahesabiwa upya hapa
+  /// papo hapo — si ya server ya awali).
+  ReceiptItem copyWith({int? qty, int? price, int? discount}) => ReceiptItem(
+        id: id,
+        variantId: variantId,
+        name: name,
+        category: category,
+        qty: qty ?? this.qty,
+        price: price ?? this.price,
+        discount: discount ?? this.discount,
+        buying: buying,
+      );
+
   /// Bidhaa isiyo kwenye stock inatumwa kwa `variant_id: null` + jina + buying.
   Map<String, dynamic> toJson() => variantId.isEmpty
       ? {'variant_id': null, 'name': name, 'qty': qty, 'price': price, 'discount': discount, 'buying': buying}
@@ -335,6 +348,20 @@ class Receipt {
   int get discountTotal => _discount ?? items.fold(0, (a, b) => a + b.discountTotal);
   int get paid => _paid ?? items.fold(0, (a, b) => a + b.amount);
   int get qty => items.fold(0, (a, b) => a + b.qty);
+
+  /// Risiti yenye orodha mpya ya bidhaa. Jumla (`gross`/`discount`/`paid`)
+  /// zinahesabiwa kutoka bidhaa zenyewe — hivyo idadi mpya inaonekana
+  /// papo hapo, kabla jibu la server halijafika.
+  Receipt withItems(List<ReceiptItem> items) => Receipt(
+        id: id,
+        number: number,
+        createdAt: createdAt,
+        customerName: customerName,
+        customerPhone: customerPhone,
+        customerLocation: customerLocation,
+        items: items,
+        shop: shop,
+      );
 
   /// Anwani ya mteja (customer.address).
   String get customerAddress => customerLocation;
