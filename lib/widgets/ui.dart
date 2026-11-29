@@ -28,8 +28,7 @@ PreferredSizeWidget pageBar(String title,
         bool boxBack = false,
         bool flatBack = false,
         bool light = false,
-        bool drop = false,
-        bool center = false}) =>
+        bool drop = false}) =>
     _PageHeader(
         title: title,
         subtitle: subtitle,
@@ -39,8 +38,7 @@ PreferredSizeWidget pageBar(String title,
         boxBack: boxBack,
         flatBack: flatBack,
         light: light,
-        drop: drop,
-        center: center);
+        drop: drop);
 
 class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
   final String title;
@@ -56,9 +54,6 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
 
   /// true = maudhui ya kichwa yanashuka 44px chini ya eneo salama (Stock, Abaya).
   final bool drop;
-
-  /// true = jina na vitufe vimekatikati kwa wima (Risiti).
-  final bool center;
   const _PageHeader(
       {required this.title,
       this.subtitle,
@@ -68,20 +63,27 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
       this.boxBack = false,
       this.flatBack = false,
       this.light = false,
-      this.drop = false,
-      this.center = false});
+      this.drop = false});
 
   bool get _stacked => back && boxBack;
 
-  /// Kitufe cha tarehe kinahitaji nafasi kidogo zaidi kuliko mstari wa maandishi.
+  /// Kitufe cha tarehe kinachukua mstari wake chini ya jina (bar zilizo
+  /// tambarare/zenye kurudi juu): kina nafasi ya ziada.
   double get _hExtra => subtitleWidget == null ? 0 : 6;
 
+  /// Urefu wa upau wote — jina na vitufe juu, kitufe cha tarehe chini yake.
+  /// Kichwa cha skrini ya Risiti (drop) kinahitaji nafasi ya mstari huo wa
+  /// tarehe, ndiyo maana ni kirefu zaidi.
+  double get _barHeight {
+    if (flatBack) return kHeaderFlatHeight + 1 + _hExtra;
+    if (_stacked) return kHeaderBackHeight + 1 + _hExtra;
+    // Chip ya tarehe inaongeza mstari wake chini ya jina.
+    final chipLine = subtitleWidget != null ? 26.0 : 0.0;
+    return (drop ? kHeaderFlatHeight : kHeaderHeight) + chipLine + 1;
+  }
+
   @override
-  Size get preferredSize => Size.fromHeight(
-      (flatBack ? kHeaderFlatHeight : (_stacked ? kHeaderBackHeight : kHeaderHeight)) +
-          (drop && !flatBack ? 44 : 0) +
-          _hExtra +
-          1);
+  Size get preferredSize => Size.fromHeight(_barHeight);
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
@@ -171,47 +173,56 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
 
   Widget _inlineBar(BuildContext context) => Container(
         // drop: 44 juu (chini ya saa/betri) + 16 chini ya maneno kabla ya mstari.
-        // Urefu ni ule ule wa kichwa cha Historia (110) ili maudhui yaanze sawa.
-        height: (drop ? kHeaderFlatHeight : kHeaderHeight) + 1 + _hExtra,
+        height: _barHeight,
         padding: EdgeInsets.fromLTRB(back ? 6 : 18, drop ? 44 : 0, 16, drop ? 16 : kHeaderBottomGap),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.cardLine))),
-        child: Row(crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.end, children: [
-          if (back)
-            IconButton(
-              onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(Icons.arrow_back_rounded, color: C.text, size: 22),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 30),
-              visualDensity: VisualDensity.compact,
-            ),
-          Expanded(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: light ? 20 : (drop ? 24 : 22),
-                    height: 1.15,
-                    fontWeight: light || drop ? FontWeight.w500 : FontWeight.w800,
-                    color: C.text,
-                  )),
-              if (subtitleWidget != null)
-                Padding(padding: const EdgeInsets.only(top: 2), child: subtitleWidget!)
-              else if (subtitle != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(subtitle!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: light ? 12 : 13.5,
-                          fontWeight: light ? FontWeight.w400 : FontWeight.w500,
-                          color: light ? C.muted : C.label)),
+        // Mstari wa kwanza: jina (na kurudi) kushoto, vitufe kulia.
+        // Mstari wa pili: kitufe cha tarehe KWA UPANA WOTE — hivyo haki-
+        // banwi na vitufe vya kichwa na maandishi hayakatiki.
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              if (back)
+                IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.arrow_back_rounded, color: C.text, size: 22),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 40, minHeight: 30),
+                  visualDensity: VisualDensity.compact,
                 ),
+              Expanded(
+                child: Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: light ? 20 : (drop ? 24 : 22),
+                      height: 1.15,
+                      fontWeight: light || drop ? FontWeight.w500 : FontWeight.w800,
+                      color: C.text,
+                    )),
+              ),
+              if (action != null) ...[const SizedBox(width: 12), action!],
             ]),
-          ),
-          if (action != null) ...[const SizedBox(width: 12), action!],
-        ]),
+            if (subtitleWidget != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Align(alignment: Alignment.centerLeft, child: subtitleWidget!),
+              )
+            else if (subtitle != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: light ? 12 : 13.5,
+                        fontWeight: light ? FontWeight.w400 : FontWeight.w500,
+                        color: light ? C.muted : C.label)),
+              ),
+          ],
+        ),
       );
 }
 

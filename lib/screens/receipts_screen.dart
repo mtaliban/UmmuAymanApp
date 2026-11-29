@@ -101,8 +101,12 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           const AppIcon(AppIcons.calendar, size: 15, color: C.blue),
           const SizedBox(width: 5),
-          Text(today ? dateLong(_day) : '${_day.day} ${monthShort(_day)} ${_day.year}',
-              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.blue)),
+          Flexible(
+            child: Text(today ? dateLong(_day) : '${_day.day} ${monthShort(_day)} ${_day.year}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.blue)),
+          ),
           const SizedBox(width: 2),
           const AppIcon(AppIcons.chevronDown, size: 15, color: C.blue),
         ]),
@@ -279,7 +283,6 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
         'Risiti',
         subtitleWidget: _dateChip(),
         drop: true,
-        center: true,
         action: Row(mainAxisSize: MainAxisSize.min, children: [
           HeaderIconButton(AppIcons.history,
               onTap: () async {

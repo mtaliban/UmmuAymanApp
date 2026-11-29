@@ -1128,7 +1128,12 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           const AppIcon(AppIcons.calendar, size: 15, color: C.blue),
           const SizedBox(width: 5),
-          Text(txt, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.blue)),
+          Flexible(
+            child: Text(txt,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.blue)),
+          ),
           const SizedBox(width: 2),
           const AppIcon(AppIcons.chevronDown, size: 15, color: C.blue),
         ]),
