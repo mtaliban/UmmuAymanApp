@@ -192,13 +192,17 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
               ? const SizedBox.expand()
               : _offline
                   ? _Offline(onRetry: _load)
-                  : h == null || h.day == null
-                      ? Center(child: _NoSales(isToday: _isToday, day: DateTime.parse(_day)))
+                  : h == null || _empty(h)
+                      ? Center(child: _NoSales(isToday: _isToday, day: h?.day ?? DateTime.parse(_day)))
                       : RefreshIndicator(color: C.blue, onRefresh: _load, child: _body(h)),
         ),
       ]),
     );
   }
+
+  /// Siku haina kitu kabisa (mauzo 0 na gharama 0) → "Hakuna mauzo",
+  /// si majedwali ya sifuri.
+  bool _empty(HomeData h) => h.day == null || (h.summary.sales == 0 && h.summary.expenses == 0);
 
   Widget _body(HomeData h) {
     final day = h.day!;
