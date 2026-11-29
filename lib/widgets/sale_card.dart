@@ -22,6 +22,12 @@ class SaleCard extends StatelessWidget {
   /// Kadi imechaguliwa (hali ya kufuta kwa wingi).
   final bool selected;
 
+  /// Hali ya kuchagua inaendelea: kadi zisizochaguliwa zinaonyesha duara tupu.
+  final bool selecting;
+
+  /// Namba ya kufutwa kwa mpangilio (1, 2, 3 …) badala ya alama ya tick.
+  final int? pickNo;
+
   /// Bado haijatumwa server (Awamu 2) — kitone kidogo cha kijivu pembeni ya jina.
   final bool pending;
 
@@ -39,6 +45,8 @@ class SaleCard extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.selected = false,
+    this.selecting = false,
+    this.pickNo,
     this.pending = false,
     this.pad = 8,
   });
@@ -56,16 +64,10 @@ class SaleCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            if (selected)
+            if (selected || selecting)
               Padding(
                 padding: const EdgeInsets.only(right: 10),
-                child: Container(
-                  width: 26,
-                  height: 26,
-                  alignment: Alignment.center,
-                  decoration: const BoxDecoration(color: C.blue, shape: BoxShape.circle),
-                  child: const Icon(Icons.check_rounded, size: 16, color: Colors.white),
-                ),
+                child: PickBadge(no: selected ? pickNo : null),
               )
             else if (rank != null)
               Padding(

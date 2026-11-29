@@ -805,19 +805,33 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
   }
 
   /// Kadi za bidhaa kwa mpangilio mmoja: za risiti kwanza, kisha za mkono —
-  /// namba inaendelea 1, 2, 3 … kama kwenye muundo.
+  /// namba inaendelea 1, 2, 3 … kama kwenye muundo. Zote ni mauzo: kila kadi
+  /// inafutwa kwa kusukumwa au kwa kugandamizwa (kuchagua), hata ile ya risiti.
   List<Widget> _cards(DailySheet d) {
     final out = <Widget>[];
     var n = 0;
     for (final l in d.receiptLines) {
-      out.add(SaleCard(
-        rank: _isToday ? ++n : null,
-        title: l.name,
-        tag: 'Risiti ${l.receiptNo}',
-        bg: _isToday ? C.receiptBg : null,
-        profit: l.profit,
-        cols: _cols(l),
-        onTap: () => _openReceipt(l.receiptId),
+      if (hidden.contains(l.id)) continue;
+      out.add(Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: SwipeToDelete(
+          enabled: !_open && !_selecting,
+          onDeleted: () => _deleteReceiptLine(l),
+          child: SaleCard(
+            rank: _isToday ? ++n : null,
+            title: l.name,
+            tag: 'Risiti ${l.receiptNo}',
+            bg: _isToday ? C.receiptBg : null,
+            profit: l.profit,
+            cols: _cols(l),
+            pad: 0,
+            selecting: _selecting,
+            pickNo: _pickNo(l.id),
+            selected: _picked.contains(l.id),
+            onLongPress: _open ? null : () => _togglePick(l.id),
+            onTap: _selecting ? () => _togglePick(l.id) : () => _openReceipt(l.receiptId),
+          ),
+        ),
       ));
     }
     for (final l in d.lines) {
@@ -837,6 +851,8 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
             cols: _cols(l),
             pending: pending,
             pad: 0,
+            selecting: _selecting,
+            pickNo: _pickNo(l.id),
             selected: _picked.contains(l.id),
             highlight: l.id == _newLineId || l.id == _editLine?.id || l.id == restoredId,
             onLongPress: pending || _open ? null : () => _togglePick(l.id),
@@ -848,6 +864,25 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       ));
     }
     return out;
+  }
+
+  // ------------------------------------------------------------ namba ya uteuzi
+
+  /// Namba ya kufutwa kwa mpangilio (1, 2, 3 …) kwa kilichochaguliwa.
+  int? _pickNo(String id) {
+    final i = _picked.toList().indexOf(id);
+    return i < 0 ? null : i + 1;
+  }
+
+  /// Namba ya uteuzi kwa gharama (`e:<id>` → namba).
+  Map<String, int> get _expPickNo {
+    final m = <String, int>{};
+    var i = 0;
+    for (final id in _picked) {
+      i++;
+      if (id.startsWith('e:')) m[id.substring(2)] = i;
+    }
+    return m;
   }
 
   // ------------------------------------------------------------ kufuta kwa wingi
@@ -872,12 +907,11 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
         _picked.clear();
       });
 
-  /// Futa zote zilizochaguliwa — MOJA baada ya nyingine (mauzo, kisha gharama).
+  /// Futa zote zilizochaguliwa — MOJA baada ya nyingine, iwe ya mkono au ya
+  /// risiti (zote ni mauzo); gharama zinafutwa vile vile.
   Future<void> _deletePicked() async {
     if (_picked.isEmpty || _deletingMany) return;
     final ids = [..._picked];
-    final lines = ids.where((x) => !x.startsWith('e:')).toList();
-    final exps = ids.where((x) => x.startsWith('e:')).map((x) => x.substring(2)).toList();
     final ok = await confirmDelete(
       context,
       title: 'Futa ${ids.length} zilizochaguliwa?',
@@ -887,21 +921,20 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     setState(() => _deletingMany = true);
     try {
       if (_saved) await Api.i.reopenDay(_day); // siku iliyohifadhiwa ifunguliwe
-      for (final id in lines) {
-        final d = await Api.i.deleteLine(_day, id);
+      for (final id in ids) {
         if (!mounted) return;
-        setState(() {
-          _applyServer(d);
-          _picked.remove(id);
-        });
-      }
-      for (final id in exps) {
-        final d = await Api.i.deleteExpense(_day, id);
-        if (!mounted) return;
-        setState(() {
-          _applyServer(d);
-          _picked.remove('e:$id');
-        });
+        if (id.startsWith('e:')) {
+          await Api.i.deleteExpense(_day, id.substring(2));
+        } else {
+          final rc = _receiptLine(id);
+          if (rc != null) {
+            await _removeReceiptLine(rc);
+          } else {
+            final d = await Api.i.deleteLine(_day, id);
+            if (mounted) setState(() => _applyServer(d));
+          }
+        }
+        if (mounted) setState(() => _picked.remove(id));
       }
       HomeBus.refresh();
     } on ApiException catch (e) {
@@ -924,6 +957,43 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       }
     }
   }
+
+  /// Mstari wa risiti kwa id yake (mauzo yaliyoingia kutoka risiti).
+  SaleLine? _receiptLine(String id) {
+    for (final l in _d?.receiptLines ?? const <SaleLine>[]) {
+      if (l.id == id) return l;
+    }
+    return null;
+  }
+
+  /// Futa mauzo ya risiti: item inaondolewa kwenye risiti yake (stock inarudi).
+  /// Ikiwa ni item ya mwisho, risiti yote inafutwa.
+  Future<void> _removeReceiptLine(SaleLine l) async {
+    final rid = l.receiptId;
+    if (rid == null || rid.isEmpty) throw ApiException('Risiti hii haipatikani', 404);
+    final r = await Api.i.receipt(rid);
+    if (r.items.length <= 1) {
+      await Api.i.deleteReceipt(rid);
+      return;
+    }
+    ReceiptItem? hit;
+    for (final it in r.items) {
+      if (it.name == l.name && it.qty == l.qty && it.price - it.discount == l.selling) {
+        hit = it;
+        break;
+      }
+    }
+    if (hit == null) throw ApiException('Mstari huu haupatikani kwenye risiti', 404);
+    await Api.i.deleteReceiptItem(rid, hit.id);
+  }
+
+  /// Kusukuma kadi ya risiti → Futa (kama kadi za mkono); RUDISHA sekunde 5.
+  void _deleteReceiptLine(SaleLine l) => softDelete<void>(
+        id: l.id,
+        text: 'Mauzo ya ${l.name} yamefutwa',
+        api: () => _removeReceiptLine(l),
+        onDone: (_) => _load(),
+      );
 
   /// Kufuta gharama kwa kusukuma safu yake (kama kadi za mauzo/stock).
   void _deleteExpense(Expense e) => softDelete<DailySheet>(
@@ -1020,6 +1090,8 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
                                   .where((x) => x.startsWith('e:'))
                                   .map((x) => x.substring(2))
                                   .toSet(),
+                              selecting: _selecting,
+                              pickNo: _expPickNo,
                               onTap: _filled && !_selecting ? _openEditExp : null,
                               onLongPress: _open ? null : (e) => _togglePick('e:${e.id}'),
                               onDelete: _filled && !_selecting ? _deleteExpense : null,

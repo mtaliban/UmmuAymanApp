@@ -80,6 +80,12 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
 
   // ------------------------------------------------------------ kufuta kwa wingi
 
+  /// Namba ya kufutwa kwa mpangilio (1, 2, 3 …) kwa kilichochaguliwa.
+  int? _pickNo(String id) {
+    final i = _picked.toList().indexOf(id);
+    return i < 0 ? null : i + 1;
+  }
+
   /// Gandamiza kadi → unaanza kuchagua; gusa tena kuachana nayo.
   void _togglePick(String id) {
     setState(() {
@@ -321,10 +327,10 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
         // Jina linatumia nafasi iliyobaki na mistari 2; "aina N" inabaki juu
         // kulia kwenye mstari mmoja na jina.
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (selected)
-            const Padding(
-              padding: EdgeInsets.only(right: 6, top: 2),
-              child: Icon(Icons.check_circle_rounded, size: 18, color: C.blue),
+          if (selected || _selecting)
+            Padding(
+              padding: const EdgeInsets.only(right: 6, top: 2),
+              child: PickBadge(no: selected ? _pickNo(p.id) : null, size: 20),
             ),
           Expanded(
             child: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Txt.item),

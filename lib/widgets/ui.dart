@@ -266,6 +266,36 @@ class Box extends StatelessWidget {
   }
 }
 
+/// Alama ya uteuzi kwa kufuta kwa wingi: kabla ya kuchaguliwa ni duara tupu
+/// (kama kisanduku cha picha), ikichaguliwa inakuwa bluu yenye namba ya
+/// mpangilio wa kufutwa (1, 2, 3 …) — si alama ya tick.
+class PickBadge extends StatelessWidget {
+  final int? no;
+  final double size;
+  const PickBadge({super.key, this.no, this.size = 26});
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: no == null ? Colors.white : C.blue,
+          shape: BoxShape.circle,
+          border: no == null ? Border.all(color: C.faint, width: 1.6) : null,
+        ),
+        child: no == null
+            ? null
+            : Text('$no',
+                style: TextStyle(
+                    fontSize: size <= 20 ? 11.5 : 13,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    height: 1.1,
+                    fontFeatures: tabular)),
+      );
+}
+
 /// Vidoti vitatu vinavyocheza (badala ya mzunguko)
 class DotsLoader extends StatefulWidget {
   final Color color;
@@ -900,25 +930,70 @@ class DialogHeader extends StatelessWidget {
       ]);
 }
 
-/// Thibitisha kufuta (Ghairi / Futa)
-Future<bool> confirmDelete(BuildContext context, {required String title, required String message}) async {
+/// Thibitisha kufuta — dirisha safi katikati: alama nyekundu, kichwa,
+/// maelezo na vitufe viwili vinavyojaza upana (Ghairi · Futa).
+Future<bool> confirmDelete(BuildContext context,
+    {required String title, required String message, String confirm = 'Futa'}) async {
   final r = await showCenterDialog<bool>(
     context,
     builder: (c) => Padding(
-      padding: const EdgeInsets.fromLTRB(22, 22, 18, 12),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        Text(message, style: const TextStyle(fontSize: 14, color: C.muted, height: 1.45)),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 56,
+          height: 56,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(color: C.redSoft, shape: BoxShape.circle),
+          child: const AppIcon(AppIcons.trash, size: 25, color: C.red),
+        ),
         const SizedBox(height: 14),
-        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Ghairi', style: TextStyle(color: C.muted, fontWeight: FontWeight.w700))),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Futa', style: TextStyle(color: C.red, fontWeight: FontWeight.w700))),
+        Text(title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 17.5, height: 1.25, fontWeight: FontWeight.w800, color: C.text)),
+        const SizedBox(height: 7),
+        Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: C.muted, height: 1.45)),
+        const SizedBox(height: 20),
+        Row(children: [
+          Expanded(child: _DialogButton('Ghairi', onTap: () => Navigator.pop(c, false))),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _DialogButton(confirm,
+                icon: AppIcons.trash, filled: true, onTap: () => Navigator.pop(c, true)),
+          ),
         ]),
       ]),
     ),
   );
   return r == true;
+}
+
+/// Kitufe cha dirisha: upana kamili, urefu 44, radius 10.
+class _DialogButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onTap;
+  final bool filled;
+  final String? icon;
+  const _DialogButton(this.label, {this.onTap, this.filled = false, this.icon});
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: filled ? C.red : Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: filled ? null : Border.all(color: C.cardLine, width: 1.2),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[AppIcon(icon!, size: 16, color: Colors.white), const SizedBox(width: 7)],
+            Text(label,
+                style: TextStyle(
+                    fontSize: 14.5, fontWeight: FontWeight.w700, color: filled ? Colors.white : C.text2)),
+          ]),
+        ),
+      );
 }
 
 /// Ujumbe mdogo wa kosa (bila toast kubwa)

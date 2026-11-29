@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import 'swipe_to_delete.dart';
+import 'ui.dart';
 
 /// Kichwa kidogo cha jedwali: jina kushoto (herufi kubwa, kijivu),
 /// maelezo upande wa kulia — kama kwenye muundo.
@@ -109,6 +110,12 @@ class ExpenseTable extends StatelessWidget {
 
   /// Safu zilizochaguliwa (hali ya kufuta kwa wingi).
   final Set<String> picked;
+
+  /// Hali ya kuchagua inaendelea: safu zisizochaguliwa zinaonyesha duara tupu.
+  final bool selecting;
+
+  /// Namba ya kufutwa kwa mpangilio (1, 2, 3 …) kwa kila gharama iliyochaguliwa.
+  final Map<String, int> pickNo;
   const ExpenseTable({
     super.key,
     required this.rows,
@@ -121,6 +128,8 @@ class ExpenseTable extends StatelessWidget {
     this.onDelete,
     this.onLongPress,
     this.picked = const {},
+    this.selecting = false,
+    this.pickNo = const {},
   });
 
   static const _cell = TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: C.ink, height: 1.25);
@@ -152,9 +161,9 @@ class ExpenseTable extends StatelessWidget {
     final row = Tbl.pair(
       Row(children: [
         SizedBox(
-            width: 22,
-            child: on
-                ? const Icon(Icons.check_rounded, size: 17, color: C.blue)
+            width: selecting || on ? 30 : 22,
+            child: selecting || on
+                ? PickBadge(no: on ? pickNo[e.id] : null, size: 20)
                 : Text('${i + 1}.', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: C.label))),
         Expanded(child: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: _cell)),
       ]),
