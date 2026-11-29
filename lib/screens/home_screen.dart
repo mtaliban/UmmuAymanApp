@@ -11,6 +11,7 @@ import '../utils/format.dart';
 import '../utils/home_bus.dart';
 import '../widgets/app_icons.dart';
 import '../widgets/change_pin_dialog.dart';
+import '../widgets/day_picker_dialog.dart';
 import '../widgets/offline_note.dart';
 import '../widgets/sale_card.dart';
 import '../widgets/table.dart';
@@ -19,7 +20,9 @@ import 'pin_screen.dart';
 
 /// NYUMBANI — muhtasari wa siku ya mwisho yenye mauzo.
 ///
-/// API MOJA TU: GET /home (bila vigezo). Jibu:
+/// API MOJA TU: GET /home (bila vigezo) au GET /home?date=YYYY-MM-DD.
+/// Kitufe cha tarehe kwenye kichwa kinabadilisha siku; "Leo" ya kalenda
+/// inarudisha siku ya leo. Jibu:
 ///   {"day": "2026-11-20" | null,
 ///    "summary": {sales, capital, expenses, product_profit, net},
 ///    "top": [{name, qty, selling, sales, capital, profit, out_of_stock}],
@@ -37,6 +40,10 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
   HomeData? _h;
   bool _loaded = false;
   bool _offline = false;
+
+  /// Siku inayoonyeshwa (YYYY-MM-DD); leo ndiyo ya kwanza.
+  String _day = todayIso();
+  bool get _isToday => _day == todayIso();
   Shop? _shop;
   StreamSubscription<void>? _bus;
   StreamSubscription<void>? _live;
@@ -73,8 +80,9 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _load() async {
+    final isToday = _isToday;
     try {
-      final h = await Api.i.home();
+      final h = await Api.i.home(date: isToday ? null : _day);
       if (!mounted) return;
       setState(() {
         _h = h;
@@ -86,7 +94,8 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
         _toPin();
         return;
       }
-      final c = await Api.i.lastHome();
+      // Kumbukumbu ya bila mtandao ni ya leo tu.
+      final c = isToday ? await Api.i.lastHome() : null;
       if (!mounted) return;
       setState(() {
         _h = c;
@@ -94,6 +103,39 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
         _loaded = true;
       });
     }
+  }
+
+  /// Kitufe cha tarehe: 📅 Jumatano, 29 Nov 2026 ▾
+  Widget _dateChip() {
+    final d = DateTime.parse(_day);
+    final txt = _isToday ? dateLong(d) : '${d.day} ${monthShort(d)} ${d.year}';
+    return InkWell(
+      onTap: _pickDay,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 3, 6, 3),
+        decoration: BoxDecoration(color: C.blue2, borderRadius: BorderRadius.circular(8)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const AppIcon(AppIcons.calendar, size: 15, color: C.blue),
+          const SizedBox(width: 5),
+          Text(txt, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.blue)),
+          const SizedBox(width: 2),
+          const AppIcon(AppIcons.chevronDown, size: 15, color: C.blue),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _pickDay() async {
+    final p = await DayPickerDialog.show(context, _day);
+    if (p == null || p == _day || !mounted) return;
+    setState(() {
+      _day = p;
+      _h = null;
+      _loaded = false;
+      _offline = false;
+    });
+    await _load();
   }
 
   void _toPin() {
@@ -128,13 +170,12 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
     final h = _h;
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: pageBar(
-        dateLong(now),
-        subtitle: 'Nyumbani',
+        'Nyumbani',
+        subtitleWidget: _dateChip(),
         action: HomeMenu(shop: _shop, onLogout: _logout),
       ),
       // Nyeupe wakati inapakia (hakuna mzunguko).
@@ -146,7 +187,7 @@ class _HomeState extends State<HomeScreen> with WidgetsBindingObserver {
               : _offline
                   ? _Offline(onRetry: _load)
                   : h == null || h.day == null
-                      ? const Center(child: _NoSales())
+                      ? Center(child: _NoSales(isToday: _isToday, day: DateTime.parse(_day)))
                       : RefreshIndicator(color: C.blue, onRefresh: _load, child: _body(h)),
         ),
       ]),
@@ -180,9 +221,11 @@ String dayLabel(DateTime d, {String lead = 'MAUZO YA'}) {
   return base;
 }
 
-/// H1 — bado hakuna mauzo yoyote
+/// H1 — bado hakuna mauzo yoyote (au siku iliyochaguliwa haina mauzo)
 class _NoSales extends StatelessWidget {
-  const _NoSales();
+  final bool isToday;
+  final DateTime day;
+  const _NoSales({required this.isToday, required this.day});
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -194,11 +237,16 @@ class _NoSales extends StatelessWidget {
             child: const Center(child: AppIcon(AppIcons.house, size: 28, color: C.text)),
           ),
           const SizedBox(height: 16),
-          const Text('Bado hakuna mauzo',
-              textAlign: TextAlign.center, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink)),
+          Text(isToday ? 'Bado hakuna mauzo' : 'Hakuna mauzo tarehe hii',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink)),
           const SizedBox(height: 6),
-          const Text('Ukiandika mauzo kwenye ukurasa wa Mauzo,\nyataonekana hapa.',
-              textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: C.label, height: 1.5)),
+          Text(
+              isToday
+                  ? 'Ukiandika mauzo kwenye ukurasa wa Mauzo,\nyataonekana hapa.'
+                  : 'Hakuna kilichouzwa ${dateLong(day)}.\nBonyeza tarehe juu kubadilisha siku.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: C.label, height: 1.5)),
         ]),
       );
 }

@@ -103,15 +103,29 @@ class MockApi extends Api {
   }
 
   Receipt _makeReceipt(String name, String phone, List<ReceiptItem> items, DateTime at, [String location = '']) {
-    for (final it in items) {
+    // Kila bidhaa inapata id yake (kama `items[].id` ya API).
+    final withIds = [
+      for (final it in items)
+        ReceiptItem(
+          id: 'i${_seq++}',
+          variantId: it.variantId,
+          name: it.name,
+          category: it.category,
+          qty: it.qty,
+          price: it.price,
+          discount: it.discount,
+          buying: it.buying,
+        ),
+    ];
+    for (final it in withIds) {
       final v = _v(it.variantId);
       if (v.qty < it.qty) throw ApiException('${v.name}: zipo ${v.qty} tu');
     }
-    for (final it in items) {
+    for (final it in withIds) {
       _v(it.variantId).qty -= it.qty;
     }
     _receiptNo++;
-    final r = Receipt(id: 'r$_receiptNo', number: _receiptNo.toString().padLeft(4, '0'), createdAt: at, customerName: name, customerPhone: phone, customerLocation: location, items: items);
+    final r = Receipt(id: 'r$_receiptNo', number: _receiptNo.toString().padLeft(4, '0'), createdAt: at, customerName: name, customerPhone: phone, customerLocation: location, items: withIds);
     _receipts.add(r);
     return r;
   }
@@ -204,15 +218,20 @@ class MockApi extends Api {
   Future<HomeData?> lastHome() async => null;
 
   @override
-  Future<HomeData> home() {
+  Future<HomeData> home({String? date}) {
+    final picked = date == null ? null : DateTime.tryParse(date);
     // siku ya mwisho iliyoandikwa kitu (bidhaa, risiti au gharama)
-    var day = _today;
+    var day = picked == null ? _today : dayOnly(picked);
     var found = _allLines(day).isNotEmpty || _expenses(day) > 0;
-    for (var i = 1; i <= 60 && !found; i++) {
-      day = _today.subtract(Duration(days: i));
-      found = _allLines(day).isNotEmpty || _expenses(day) > 0;
+    if (picked == null) {
+      for (var i = 1; i <= 60 && !found; i++) {
+        day = _today.subtract(Duration(days: i));
+        found = _allLines(day).isNotEmpty || _expenses(day) > 0;
+      }
+      if (!found) return _d(HomeData.empty());
+    } else if (!found) {
+      return _d(HomeData.empty());
     }
-    if (!found) return _d(HomeData.empty());
 
     final acc = <String, List<int>>{}; // jina -> [idadi, mauzo, mtaji, faida]
     for (final l in _allLines(day)) {
@@ -554,6 +573,66 @@ class MockApi extends Api {
   @override
   Future<void> cancelReceipt(String id) async {
     final r = _receipts.firstWhere((r) => r.id == id);
+    for (final it in r.items) {
+      _v(it.variantId).qty += it.qty;
+    }
+    _receipts.remove(r);
+  }
+
+  Receipt _receiptOr404(String id) =>
+      _receipts.firstWhere((r) => r.id == id, orElse: () => throw ApiException('Risiti haipo', 404));
+
+  @override
+  Future<Receipt> updateReceiptItem(String id, String itemId, {int? qty, int? price, int? discount, int? buying, String? name}) async {
+    final r = _receiptOr404(id);
+    final i = r.items.indexWhere((x) => x.id == itemId);
+    if (i < 0) throw ApiException('Bidhaa haipo kwenye risiti', 404);
+    final it = r.items[i];
+    if (qty != null && qty != it.qty) {
+      final v = _v(it.variantId);
+      final diff = qty - it.qty;
+      if (diff > 0 && v.qty < diff) throw ApiException('${v.name}: zipo ${v.qty} tu', 400);
+      v.qty -= diff;
+      it.qty = qty;
+    }
+    if (price != null) it.price = price;
+    if (discount != null) it.discount = discount;
+    return _d(r);
+  }
+
+  @override
+  Future<Receipt> deleteReceiptItem(String id, String itemId) async {
+    final r = _receiptOr404(id);
+    final i = r.items.indexWhere((x) => x.id == itemId);
+    if (i < 0) throw ApiException('Bidhaa haipo kwenye risiti', 404);
+    if (r.items.length == 1) throw ApiException('Bidhaa ya mwisho — futa risiti yote', 400);
+    final it = r.items.removeAt(i);
+    _v(it.variantId).qty += it.qty;
+    return _d(r);
+  }
+
+  @override
+  Future<Receipt> updateReceipt(String id, {String? name, String? phone, String? address, String? date}) async {
+    final r = _receiptOr404(id);
+    final at = date == null ? r.createdAt : (DateTime.tryParse(date) ?? r.createdAt);
+    if (dayOnly(at).isAfter(_today)) throw ApiException('Huwezi kuandika siku ijayo', 400);
+    final nr = Receipt(
+      id: r.id,
+      number: r.number,
+      createdAt: at,
+      customerName: (name ?? r.customerName).trim(),
+      customerPhone: phone ?? r.customerPhone,
+      customerLocation: (address ?? r.customerLocation).trim(),
+      items: r.items,
+      shop: r.shop,
+    );
+    _receipts[_receipts.indexOf(r)] = nr;
+    return _d(nr);
+  }
+
+  @override
+  Future<void> deleteReceipt(String id) async {
+    final r = _receiptOr404(id);
     for (final it in r.items) {
       _v(it.variantId).qty += it.qty;
     }

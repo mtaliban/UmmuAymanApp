@@ -41,8 +41,8 @@ abstract class Api {
   /// (Outbox) inaitumia kutumia vitendo vilivyohifadhiwa bila mtandao.
   Future<dynamic> raw(String method, String path, {Object? body});
 
-  // Nyumbani — API moja tu: GET /home
-  Future<HomeData> home();
+  // Nyumbani — API moja tu: GET /home (au GET /home?date=YYYY-MM-DD)
+  Future<HomeData> home({String? date});
   Future<HomeData?> lastHome(); // kumbukumbu ya mwisho (bila mtandao)
 
   // Stock
@@ -86,6 +86,21 @@ abstract class Api {
   Future<Receipt> receipt(String id); // C2
   Future<ReceiptHistory> receiptHistory({String q = '', String? before}); // C3
   Future<void> cancelReceipt(String id);
+
+  /// PATCH /receipts/{id}/items/{item_id} — hubadilisha bidhaa moja (qty,
+  /// price, discount, buying, name) na kurudisha risiti KAMILI mpya.
+  /// Jumla na stock zinahesabiwa server.
+  Future<Receipt> updateReceiptItem(String id, String itemId, {int? qty, int? price, int? discount, int? buying, String? name});
+
+  /// DELETE /receipts/{id}/items/{item_id} — bidhaa inaondolewa, stock inarudi,
+  /// risiti iliyobaki inarudishwa.
+  Future<Receipt> deleteReceiptItem(String id, String itemId);
+
+  /// PATCH /receipts/{id} — mteja (jina · simu · mahali) na/au tarehe ya risiti.
+  Future<Receipt> updateReceipt(String id, {String? name, String? phone, String? address, String? date});
+
+  /// DELETE /receipts/{id} — risiti yote inafutwa; stock ya bidhaa zake inarudi.
+  Future<void> deleteReceipt(String id);
 
   // Ripoti — P1 GET /reports/day/{date} · P2–P4 GET /reports/{period}?date=
   // `period` = 'day' | 'week' | 'month' | 'year' (date = tarehe yoyote ndani ya kipindi)
@@ -271,9 +286,11 @@ class HttpApi extends Api {
   static const _homeCacheKey = 'home_cache';
 
   @override
-  Future<HomeData> home() async {
-    final d = _m(await _send('GET', '/home'));
+  Future<HomeData> home({String? date}) async {
+    final d = _m(await _send('GET', '/home', query: date == null ? null : {'date': date}));
     final h = HomeData.fromJson(d);
+    // Kumbukumbu ya bila mtandao ni ya siku ya leo tu (date == null).
+    if (date != null) return h;
     try {
       final sp = await SharedPreferences.getInstance();
       await sp.setString(_homeCacheKey, jsonEncode(d));
@@ -408,6 +425,36 @@ class HttpApi extends Api {
 
   @override
   Future<void> cancelReceipt(String id) async => _send('POST', '/receipts/$id/cancel');
+
+  @override
+  Future<Receipt> updateReceiptItem(String id, String itemId, {int? qty, int? price, int? discount, int? buying, String? name}) async =>
+      Receipt.fromJson(_m(await _send('PATCH', '/receipts/$id/items/$itemId', body: {
+        if (qty != null) 'qty': qty,
+        if (price != null) 'price': price,
+        if (discount != null) 'discount': discount,
+        if (buying != null) 'buying': buying,
+        if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+      })));
+
+  @override
+  Future<Receipt> deleteReceiptItem(String id, String itemId) async =>
+      Receipt.fromJson(_m(await _send('DELETE', '/receipts/$id/items/$itemId')));
+
+  @override
+  Future<Receipt> updateReceipt(String id, {String? name, String? phone, String? address, String? date}) async {
+    final customer = {
+      if (name != null) 'name': name.trim(),
+      if (phone != null) 'phone': phone.replaceAll(RegExp(r'\D'), ''),
+      if (address != null) 'address': address.trim(),
+    };
+    return Receipt.fromJson(_m(await _send('PATCH', '/receipts/$id', body: {
+      if (customer.isNotEmpty) 'customer': customer,
+      if (date != null) 'date': date,
+    })));
+  }
+
+  @override
+  Future<void> deleteReceipt(String id) async => _send('DELETE', '/receipts/$id');
 
   @override
   Future<StockList> stock() async => StockList.fromJson(_m(await _send('GET', '/stock')));

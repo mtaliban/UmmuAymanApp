@@ -14,6 +14,7 @@ import '../utils/format.dart';
 import '../utils/home_bus.dart';
 import '../widgets/app_icons.dart';
 import '../widgets/app_nav.dart';
+import '../widgets/day_picker_dialog.dart';
 import '../widgets/offline_note.dart';
 import '../widgets/ui.dart';
 
@@ -671,6 +672,107 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     }
   }
 
+  /// ⋮ — Hariri bidhaa · Badilisha mteja · Badilisha tarehe · Futa risiti.
+  Widget _menu() => PopupMenuButton<String>(
+        icon: const Icon(Icons.more_vert_rounded, color: C.text),
+        color: Colors.white,
+        surfaceTintColor: Colors.white,
+        elevation: 10,
+        shadowColor: Colors.black26,
+        offset: const Offset(0, 46),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xFFEEF0F3)),
+        ),
+        onSelected: (v) {
+          if (v == 'items') _editItems();
+          if (v == 'customer') _editCustomer();
+          if (v == 'date') _editDate();
+          if (v == 'delete') _deleteWhole();
+        },
+        itemBuilder: (_) => const [
+          PopupMenuItem(
+              value: 'items',
+              height: 48,
+              child: Text('Hariri bidhaa', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))),
+          PopupMenuItem(
+              value: 'customer',
+              height: 48,
+              child: Text('Badilisha mteja', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))),
+          PopupMenuItem(
+              value: 'date',
+              height: 48,
+              child: Text('Badilisha tarehe', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))),
+          PopupMenuDivider(height: 1),
+          PopupMenuItem(
+              value: 'delete',
+              height: 48,
+              child: Text('Futa risiti', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: C.red))),
+        ],
+      );
+
+  Future<void> _editItems() async {
+    final r = _r;
+    if (r == null) return;
+    final out = await showCenterDialog<Receipt>(
+      context,
+      builder: (_) => _ItemsEditor(receipt: r, onDeleteReceipt: _deleteWhole),
+    );
+    if (out != null && mounted) setState(() => _r = out);
+  }
+
+  Future<void> _editCustomer() async {
+    final r = _r;
+    if (r == null) return;
+    final res = await showCenterDialog<({String name, String phone, String address})>(
+      context,
+      builder: (_) => _CustomerDialog(receipt: r),
+    );
+    if (res == null || !mounted) return;
+    await _patch(() => Api.i.updateReceipt(r.id, name: res.name, phone: res.phone, address: res.address));
+  }
+
+  Future<void> _editDate() async {
+    final r = _r;
+    if (r == null) return;
+    final p = await DayPickerDialog.show(context, isoDate(r.createdAt));
+    if (p == null || !mounted) return;
+    await _patch(() => Api.i.updateReceipt(r.id, date: p));
+  }
+
+  Future<void> _patch(Future<Receipt> Function() f) async {
+    try {
+      final nr = await f();
+      if (!mounted) return;
+      setState(() => _r = nr);
+      HomeBus.refresh();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// Futa risiti yote (stock inarudi) — kisha rudi kwenye orodha.
+  Future<void> _deleteWhole() async {
+    final r = _r;
+    if (r == null || _busy) return;
+    final ok = await confirmDelete(
+      context,
+      title: 'Futa risiti hii?',
+      message: 'Risiti Na. ${r.number} itatoweka kwenye orodha na ripoti, na stock ya bidhaa zake itarudi.',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await Api.i.deleteReceipt(r.id);
+      HomeBus.refresh();
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = _r;
@@ -680,6 +782,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
         r == null ? 'Risiti' : 'Risiti Na. ${r.number}',
         subtitle: r == null ? '' : '${titleCase(r.customerName.isEmpty ? 'Mteja' : r.customerName)} · ${hhmm(r.createdAt)}',
         flatBack: true,
+        action: r == null ? null : _menu(),
       ),
       // Upau wa vitufe (46×46, icon pekee) umekaa juu ya menyu ya chini.
       bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1105,3 +1208,232 @@ Future<void> openReceiptWhatsApp(Receipt r, Shop? shop) async {
 
 /// Inatumiwa na sehemu nyingine zinazohitaji kunakili maandishi ya risiti.
 Future<void> copyReceiptText(Receipt r) => Clipboard.setData(ClipboardData(text: _waText(r, null)));
+
+// ======================================================================= hariri risiti
+
+/// Bidhaa za risiti: gusa mstari kuubadilisha (qty · bei · punguzo) au kuufuta.
+/// Jumla mpya zinatoka kwenye jibu la server, si kuhesabiwa hapa.
+class _ItemsEditor extends StatefulWidget {
+  final Receipt receipt;
+  final Future<void> Function() onDeleteReceipt;
+  const _ItemsEditor({required this.receipt, required this.onDeleteReceipt});
+  @override
+  State<_ItemsEditor> createState() => _ItemsEditorState();
+}
+
+class _ItemsEditorState extends State<_ItemsEditor> {
+  late Receipt _r = widget.receipt;
+  bool _busy = false;
+  String? _err;
+
+  Future<void> _run(Future<Receipt> Function() f) async {
+    setState(() {
+      _busy = true;
+      _err = null;
+    });
+    try {
+      final r = await f();
+      if (!mounted) return;
+      setState(() => _r = r);
+      HomeBus.refresh();
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _err = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _err = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _open(ReceiptItem it, int index) async {
+    final res = await showCenterDialog<({String action, int qty, int price, int discount})>(
+      context,
+      builder: (_) => _ItemDialog(item: it),
+    );
+    if (res == null || !mounted) return;
+    final id = it.id.isEmpty ? '$index' : it.id;
+    if (res.action == 'delete') {
+      await _run(() => Api.i.deleteReceiptItem(_r.id, id));
+    } else {
+      await _run(() => Api.i.updateReceiptItem(_r.id, id, qty: res.qty, price: res.price, discount: res.discount));
+    }
+  }
+
+  bool get _lastItem => _err != null && _err!.contains('Bidhaa ya mwisho');
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 16, 14),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            DialogHeader('Bidhaa za risiti', sub: 'Gusa bidhaa kuihariri au kuifuta'),
+            const SizedBox(height: 12),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(children: [
+                  for (final (i, it) in _r.items.indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Opacity(
+                        opacity: _busy ? .5 : 1,
+                        child: Box(
+                          onTap: _busy ? null : () => _open(it, i),
+                          radius: 11,
+                          border: C.cardLine,
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                          child: Row(children: [
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(it.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 2),
+                                Text(
+                                    '${it.qty} × ${money(it.price)}'
+                                    '${it.discount > 0 ? ' · punguzo ${money(it.discount)}' : ''}',
+                                    style: const TextStyle(fontSize: 12, color: C.muted, fontFeatures: tabular)),
+                              ]),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(money(it.amount),
+                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, fontFeatures: tabular)),
+                          ]),
+                        ),
+                      ),
+                    ),
+                ]),
+              ),
+            ),
+            if (_err != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(_err!, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: C.red)),
+              ),
+            const SizedBox(height: 12),
+            Row(children: [
+              if (_lastItem)
+                SmallButton('Futa risiti yote',
+                    color: C.red,
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      widget.onDeleteReceipt();
+                    }),
+              const Spacer(),
+              SmallButton('Funga', onTap: () => Navigator.of(context).pop(_r)),
+            ]),
+          ]),
+        ),
+      );
+}
+
+/// Bidhaa moja: qty · bei · punguzo, au Futa (nyekundu).
+class _ItemDialog extends StatefulWidget {
+  final ReceiptItem item;
+  const _ItemDialog({required this.item});
+  @override
+  State<_ItemDialog> createState() => _ItemDialogState();
+}
+
+class _ItemDialogState extends State<_ItemDialog> {
+  late final _qty = TextEditingController(text: '${widget.item.qty}');
+  late final _price = TextEditingController(text: money(widget.item.price));
+  late final _disc = TextEditingController(text: widget.item.discount == 0 ? '' : money(widget.item.discount));
+  String? _err;
+
+  @override
+  void dispose() {
+    _qty.dispose();
+    _price.dispose();
+    _disc.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final q = int.tryParse(_qty.text) ?? 0;
+    final p = parseMoney(_price.text);
+    final d = parseMoney(_disc.text);
+    if (q < 1) return setState(() => _err = 'Jaza idadi');
+    if (p < 1) return setState(() => _err = 'Jaza bei');
+    if (d > p) return setState(() => _err = 'Punguzo ni kubwa kuliko bei');
+    Navigator.of(context).pop((action: 'save', qty: q, price: p, discount: d));
+  }
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            DialogHeader(widget.item.name, over: 'Hariri bidhaa'),
+            const SizedBox(height: 14),
+            Field(label: 'Idadi', controller: _qty, number: true),
+            const SizedBox(height: 10),
+            Field(label: 'Bei', controller: _price, money: true),
+            const SizedBox(height: 10),
+            Field(label: 'Punguzo (kwa kila kimoja)', controller: _disc, money: true, hint: '0'),
+            if (_err != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(_err!, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: C.red)),
+              ),
+            const SizedBox(height: 16),
+            Row(children: [
+              SmallButton('Futa',
+                  color: C.red, onTap: () => Navigator.of(context).pop((action: 'delete', qty: 0, price: 0, discount: 0))),
+              const Spacer(),
+              SmallButton('Hifadhi', filled: true, onTap: _save),
+            ]),
+          ]),
+        ),
+      );
+}
+
+/// Mteja wa risiti: jina · simu · mahali (PATCH /receipts/{id}).
+class _CustomerDialog extends StatefulWidget {
+  final Receipt receipt;
+  const _CustomerDialog({required this.receipt});
+  @override
+  State<_CustomerDialog> createState() => _CustomerDialogState();
+}
+
+class _CustomerDialogState extends State<_CustomerDialog> {
+  late final _name = TextEditingController(text: widget.receipt.customerName);
+  late final _phone = TextEditingController(text: widget.receipt.customerPhone);
+  late final _place = TextEditingController(text: widget.receipt.customerAddress);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _place.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            DialogHeader('Mteja', over: 'Risiti Na. ${widget.receipt.number}'),
+            const SizedBox(height: 14),
+            Field(label: 'Jina', controller: _name),
+            const SizedBox(height: 10),
+            Field(label: 'Simu', controller: _phone, number: true),
+            const SizedBox(height: 10),
+            Field(label: 'Mahali', controller: _place),
+            const SizedBox(height: 16),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              SmallButton('Funga', color: C.muted, onTap: () => Navigator.of(context).pop()),
+              const SizedBox(width: 10),
+              SmallButton('Hifadhi',
+                  filled: true,
+                  onTap: () => Navigator.of(context)
+                      .pop((name: _name.text, phone: _phone.text, address: _place.text))),
+            ]),
+          ]),
+        ),
+      );
+}

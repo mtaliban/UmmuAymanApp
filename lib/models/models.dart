@@ -261,6 +261,10 @@ class HomeData {
 }
 
 class ReceiptItem {
+  /// `items[].id` ya API — ndiyo `item_id` ya
+  /// PATCH/DELETE /receipts/{id}/items/{item_id}. Risiti za zamani hazina id
+  /// halisi: server hurudisha namba ya nafasi ("0", "1", …).
+  final String id;
   final String variantId;
   final String name;
 
@@ -272,6 +276,7 @@ class ReceiptItem {
   final int buying;
   final int? _amount; // value ya server (C2), ikiwepo
   ReceiptItem({
+    this.id = '',
     required this.variantId,
     required this.name,
     this.category = '',
@@ -285,6 +290,7 @@ class ReceiptItem {
   int get discountTotal => qty * discount;
   int get amount => _amount ?? qty * (price - discount);
   factory ReceiptItem.fromJson(Map<String, dynamic> j) => ReceiptItem(
+        id: _s(j['id']),
         variantId: _s(j['variant_id']),
         name: _s(j['name']),
         category: _s(j['category']),
