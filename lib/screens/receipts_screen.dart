@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api.dart';
@@ -16,6 +15,7 @@ import '../widgets/app_icons.dart';
 import '../widgets/app_nav.dart';
 import '../widgets/day_picker_dialog.dart';
 import '../widgets/offline_note.dart';
+import '../widgets/receipt_page.dart';
 import '../widgets/ui.dart';
 import 'pin_screen.dart';
 
@@ -705,7 +705,14 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     }
   }
 
+  // Rangi za menyu (zile zile za menyu ya ⋮ ya Nyumbani).
+  static const _blueSoft = Color(0xFFE0F2FE);
+  static const _redSoft = Color(0xFFFEE2E2);
+  static const _menuLine = Color(0xFFF1F3F5);
+
   /// ⋮ — Hariri bidhaa · Badilisha mteja · Badilisha tarehe · Futa risiti.
+  /// Muundo ni ule wa menyu ya Nyumbani: kisanduku cha ikoni, maandishi na
+  /// mstari mwembamba; kufuta ni nyekundu na kimefungwa peke yake chini.
   Widget _menu() => PopupMenuButton<String>(
         icon: const Icon(Icons.more_vert_rounded, color: C.text),
         color: Colors.white,
@@ -713,8 +720,10 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
         elevation: 10,
         shadowColor: Colors.black26,
         offset: const Offset(0, 46),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 250),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: Color(0xFFEEF0F3)),
         ),
         onSelected: (v) {
@@ -723,25 +732,50 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
           if (v == 'date') _editDate();
           if (v == 'delete') _deleteWhole();
         },
-        itemBuilder: (_) => const [
-          PopupMenuItem(
-              value: 'items',
-              height: 48,
-              child: Text('Hariri bidhaa', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))),
-          PopupMenuItem(
-              value: 'customer',
-              height: 48,
-              child: Text('Badilisha mteja', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))),
-          PopupMenuItem(
-              value: 'date',
-              height: 48,
-              child: Text('Badilisha tarehe', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))),
-          PopupMenuDivider(height: 1),
-          PopupMenuItem(
-              value: 'delete',
-              height: 48,
-              child: Text('Futa risiti', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: C.red))),
+        itemBuilder: (_) => [
+          _menuItem('items', AppIcons.pencil, 'Hariri bidhaa', C.blue, _blueSoft),
+          _menuItem('customer', Icons.person_outline_rounded, 'Badilisha mteja', const Color(0xFF0F766E),
+              const Color(0xFFCCFBF1)),
+          _menuItem('date', AppIcons.calendar, 'Badilisha tarehe', const Color(0xFF7C3AED), const Color(0xFFEDE9FE)),
+          PopupMenuItem<String>(
+            enabled: false,
+            height: 1,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Container(height: 1, color: _menuLine),
+          ),
+          _menuItem('delete', AppIcons.trash, 'Futa risiti', C.red, _redSoft, textColor: C.red),
         ],
+      );
+
+  /// Kitu kimoja cha menyu: kisanduku cha ikoni (36), jina, na mshale hiari.
+  PopupMenuItem<String> _menuItem(
+    String v,
+    Object icon,
+    String label,
+    Color fg,
+    Color bg, {
+    Color textColor = C.text,
+  }) =>
+      PopupMenuItem<String>(
+        value: v,
+        height: 58,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+            alignment: Alignment.center,
+            child: icon is String
+                ? AppIcon(icon, size: 19, color: fg)
+                : Icon(icon as IconData, size: 19, color: fg),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: textColor)),
+          ),
+          if (v != 'delete') const AppIcon(AppIcons.chevronRight, size: 18, color: Color(0xFF9CA3AF)),
+        ]),
       );
 
   Future<void> _editItems() async {
@@ -845,24 +879,14 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
         ),
         const AppNav(index: 4),
       ]),
-      // Ukurasa wa risiti = PDF yenyewe (B5): unafanana kabisa na
-      // kinachopakuliwa / kinachoshirikiwa.
+      // Ukurasa wa risiti ni HATI halisi (widget), si picha ya PDF:
+      // inafunguka papo hapo, maandishi ni halisi, na PDF inatengenezwa tu
+      // unapopakua au kushiriki.
       body: _err != null
           ? ErrorView(_err!, onRetry: _load)
           : r == null
               ? const SizedBox.expand()
-              : PdfPreview(
-                  build: (format) async => (await ReceiptPdf.build(r, shop: r.shop ?? _shop)).save(),
-                  canChangePageFormat: false,
-                  canChangeOrientation: false,
-                  canDebug: false,
-                  allowPrinting: false,
-                  allowSharing: false,
-                  useActions: false,
-                  pdfFileName: 'Risiti-${r.number}.pdf',
-                  loadingWidget: const Loading(),
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
-                ),
+              : ReceiptPage(r, shop: r.shop ?? _shop),
     );
   }
 }
