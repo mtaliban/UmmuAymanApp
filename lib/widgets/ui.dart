@@ -23,6 +23,7 @@ const double kHeaderBottomGap = 10; // nafasi kati ya maneno na mstari
 PreferredSizeWidget pageBar(String title,
         {String? subtitle,
         Widget? subtitleWidget,
+        bool inlineChip = false,
         Widget? action,
         bool back = false,
         bool boxBack = false,
@@ -33,6 +34,7 @@ PreferredSizeWidget pageBar(String title,
         title: title,
         subtitle: subtitle,
         subtitleWidget: subtitleWidget,
+        inlineChip: inlineChip,
         action: action,
         back: back,
         boxBack: boxBack,
@@ -46,6 +48,10 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
 
   /// Nafasi ya [subtitle] ikiwa ni kitufe (tarehe ya Mauzo).
   final Widget? subtitleWidget;
+
+  /// Tarehe ikae ndani ya mstari mmoja na jina — [jina / tarehe] · vitufe —
+  /// badala ya kuchukua mstari wake wa pili chini ya jina (Mauzo ya leo).
+  final bool inlineChip;
   final Widget? action;
   final bool back;
   final bool boxBack;
@@ -58,6 +64,7 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
       {required this.title,
       this.subtitle,
       this.subtitleWidget,
+      this.inlineChip = false,
       this.action,
       this.back = false,
       this.boxBack = false,
@@ -66,6 +73,9 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
       this.drop = false});
 
   bool get _stacked => back && boxBack;
+
+  /// Tarehe iliyo ndani ya mstari wa jina (haiongezi mstari wa pili).
+  bool get _chipInline => inlineChip && subtitleWidget != null;
 
   /// Kitufe cha tarehe kinachukua mstari wake chini ya jina (bar zilizo
   /// tambarare/zenye kurudi juu): kina nafasi ya ziada.
@@ -77,6 +87,7 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
   double get _barHeight {
     if (flatBack) return kHeaderFlatHeight + 1 + _hExtra;
     if (_stacked) return kHeaderBackHeight + 1 + _hExtra;
+    if (_chipInline) return (drop ? kHeaderFlatHeight : kHeaderHeight) + 1;
     // Chip ya tarehe inaongeza mstari wake chini ya jina.
     final chipLine = subtitleWidget != null ? 26.0 : 0.0;
     return (drop ? kHeaderFlatHeight : kHeaderHeight) + chipLine + 1;
@@ -193,19 +204,33 @@ class _PageHeader extends StatelessWidget implements PreferredSizeWidget {
                   visualDensity: VisualDensity.compact,
                 ),
               Expanded(
-                child: Text(title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: light ? 20 : (drop ? 24 : 22),
-                      height: 1.15,
-                      fontWeight: light || drop ? FontWeight.w500 : FontWeight.w800,
-                      color: C.text,
-                    )),
+                child: _chipInline
+                    ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: light ? 20 : (drop ? 24 : 22),
+                              height: 1.15,
+                              fontWeight: light || drop ? FontWeight.w500 : FontWeight.w800,
+                              color: C.text,
+                            )),
+                        const SizedBox(height: 6),
+                        subtitleWidget!,
+                      ])
+                    : Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: light ? 20 : (drop ? 24 : 22),
+                          height: 1.15,
+                          fontWeight: light || drop ? FontWeight.w500 : FontWeight.w800,
+                          color: C.text,
+                        )),
               ),
               if (action != null) ...[const SizedBox(width: 12), action!],
             ]),
-            if (subtitleWidget != null)
+            if (!_chipInline && subtitleWidget != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Align(alignment: Alignment.centerLeft, child: subtitleWidget!),

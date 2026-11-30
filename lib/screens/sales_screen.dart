@@ -1118,18 +1118,16 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
         title,
         // Tarehe ni kitufe cha bluu hafifu — gusa ukague siku nyingine.
         subtitleWidget: _dateChip(when),
+        // Jina na tarehe kwenye mstari mmoja; vitufe viwili kulia.
+        inlineChip: true,
         light: _isToday,
         // Siku ya historia kutoka Historia: kurudi kando ya jina.
         flatBack: widget.date != null,
-        // Historia (tab tu) · + — hakuna kitufe cha Hariri.
+        // Historia · + — vitufe viwili tu: kamera ipo ndani ya + (piga picha
+        // daftari / chagua picha kwenye simu), hivyo haihitajiki juu.
         action: Row(mainAxisSize: MainAxisSize.min, children: [
           if (widget.date == null) ...[
             _IconBtn(svg: AppIcons.history, onTap: _openHistory),
-            const SizedBox(width: 8),
-          ],
-          // Piga picha daftari moja kwa moja (bila kupitia +).
-          if (widget.date == null) ...[
-            _IconBtn(svg: AppIcons.camera, onTap: _busy ? null : () => _scan()),
             const SizedBox(width: 8),
           ],
           _IconBtn(icon: Icons.add_rounded, filled: true, onTap: _busy ? null : _plus),
