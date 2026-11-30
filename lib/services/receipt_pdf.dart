@@ -78,6 +78,10 @@ class ReceiptPdf {
         pw.TextStyle(font: font ?? a.reg, fontSize: size, color: color ?? text, letterSpacing: spacing);
     pw.Widget label(String t) => pw.Text(t, style: st(8.5, font: a.bold, color: grey, spacing: 1));
 
+    // Nembo halisi ya duka (iliyokatwa kutoka bango la duka), si mchoro.
+    final logoBytes = await rootBundle.load('assets/brand/logo_duka.jpg');
+    final logo = pw.MemoryImage(logoBytes.buffer.asUint8List());
+
     final doc = pw.Document(theme: pw.ThemeData.withFont(base: a.reg, bold: a.bold));
     doc.addPage(pw.MultiPage(
       pageTheme: pw.PageTheme(
@@ -100,26 +104,10 @@ class ReceiptPdf {
         pw.SizedBox(height: 30),
         // ===== Kichwa
         pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
-          // Nembo ya duka: kisanduku cha zambarau chenye mpaka wa dhahabu —
-          // rangi zile zile za bango la duka (si picha).
+          // Nembo halisi ya duka kutoka bango (picha, si mchoro wa code).
           pw.Container(
-            width: 80,
-            height: 62,
-            alignment: pw.Alignment.center,
-            decoration: pw.BoxDecoration(
-              gradient: pw.LinearGradient(colors: [PdfColor.fromHex('#6A1B9A'), PdfColor.fromHex('#4A148C')]),
-              borderRadius: pw.BorderRadius.circular(11),
-              border: pw.Border.all(color: PdfColor.fromHex('#F9C846'), width: 1.2),
-            ),
-            padding: const pw.EdgeInsets.symmetric(horizontal: 6),
-            child: pw.FittedBox(
-              fit: pw.BoxFit.scaleDown,
-              child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
-                pw.Text('Ummu Ayman', style: st(16, font: a.sig, color: PdfColor.fromHex('#F9C846'))),
-                pw.SizedBox(height: 1),
-                pw.Text('OUTFITS', style: st(6.4, font: a.xbold, color: PdfColors.white, spacing: 1.4)),
-              ]),
-            ),
+            width: 132,
+            child: pw.Image(logo, fit: pw.BoxFit.contain),
           ),
           pw.SizedBox(width: 14),
           pw.Expanded(
