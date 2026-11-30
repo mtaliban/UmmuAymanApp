@@ -16,6 +16,7 @@ import '../widgets/app_nav.dart';
 import '../widgets/day_picker_dialog.dart';
 import '../widgets/offline_note.dart';
 import '../widgets/receipt_page.dart';
+import '../widgets/swipe_to_delete.dart';
 import '../widgets/ui.dart';
 import 'pin_screen.dart';
 
@@ -41,6 +42,14 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
   String? _newId;
   bool _open = false, _busy = false;
   String? _error;
+
+  // Kufuta kwenye orodha: sukuma kadi → risiti moja, au gandamiza →
+  // chagua (namba kwenye kila kadi) kisha "Futa n" kwa zote zilizochaguliwa.
+  bool _selecting = false, _deletingMany = false;
+  final Set<String> _picked = {};
+
+  /// Risiti zilizofutwa zinaondoka papo hapo, kabla ya kupakia upya orodha.
+  final Set<String> _gone = {};
 
   List<Variant> _stock = [];
   Variant? _sel;
@@ -132,6 +141,7 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
         _today = t;
         _loading = false;
         _loadError = null;
+        _gone.clear();
       });
     } catch (e) {
       if (mounted) {
@@ -139,6 +149,91 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
           _loading = false;
           _loadError = e;
         });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ kufuta risiti
+
+  /// Namba ya uteuzi (1, 2, 3 …) kwa risiti zilizochaguliwa.
+  int? _pickNo(String id) {
+    final i = _picked.toList().indexOf(id);
+    return i < 0 ? null : i + 1;
+  }
+
+  /// Gandamiza kadi → unaanza kuchagua; gusa tena kuachana nayo.
+  void _togglePick(String id) {
+    if (_busy || _deletingMany) return;
+    setState(() {
+      if (!_selecting) {
+        _selecting = true;
+        _picked
+          ..clear()
+          ..add(id);
+        return;
+      }
+      if (!_picked.remove(id)) _picked.add(id);
+      if (_picked.isEmpty) _selecting = false;
+    });
+  }
+
+  void _cancelPick() => setState(() {
+        _selecting = false;
+        _picked.clear();
+      });
+
+  /// Sukuma kadi → thibitisha → futa risiti moja (stock yake inarudi).
+  Future<void> _deleteOne(ReceiptRow row) async {
+    if (_deletingMany) return;
+    final ok = await confirmDelete(
+      context,
+      title: 'Futa risiti hii?',
+      message: 'Risiti Na. ${row.number} itatoweka kwenye orodha na ripoti, na stock ya bidhaa zake itarudi.',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _gone.add(row.id));
+    try {
+      await Api.i.deleteReceipt(row.id);
+      if (!mounted) return;
+      HomeBus.refresh();
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _gone.remove(row.id));
+      showError(context, e);
+    }
+  }
+
+  /// Futa zote zilizochaguliwa — MOJA baada ya nyingine.
+  Future<void> _deletePicked() async {
+    if (_picked.isEmpty || _deletingMany) return;
+    final ids = [..._picked];
+    final ok = await confirmDelete(
+      context,
+      title: 'Futa risiti ${ids.length}?',
+      message: 'Zitafutwa moja baada ya nyingine kwenye orodha na ripoti, na stock ya bidhaa zao itarudi.',
+    );
+    if (!ok || !mounted) return;
+    setState(() {
+      _deletingMany = true;
+      _gone.addAll(ids);
+    });
+    try {
+      for (final id in ids) {
+        await Api.i.deleteReceipt(id);
+      }
+      if (mounted) HomeBus.refresh();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _deletingMany = false;
+          _selecting = false;
+          _picked.clear();
+          _gone.clear();
+        });
+        await _load();
       }
     }
   }
@@ -275,22 +370,38 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
   @override
   Widget build(BuildContext context) {
     final t = _today;
-    final rows = t?.rows ?? const <ReceiptRow>[];
+    final rows = (t?.rows ?? const <ReceiptRow>[]).where((r) => !_gone.contains(r.id)).toList();
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: pageBar(
         'Risiti',
         subtitleWidget: _dateChip(),
         drop: true,
-        action: Row(mainAxisSize: MainAxisSize.min, children: [
-          HeaderIconButton(AppIcons.history,
-              onTap: () async {
-                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ReceiptHistoryScreen()));
-                if (mounted) _load();
-              }),
-          const SizedBox(width: 12),
-          HeaderButton('+ Risiti', height: 42, borderWidth: 1.5, padding: 16, weight: FontWeight.w600, onTap: _open ? null : _openNew),
-        ]),
+        action: _selecting
+            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                HeaderButton('Ghairi',
+                    height: 38,
+                    padding: 12,
+                    fontSize: 14,
+                    weight: FontWeight.w600,
+                    onTap: _deletingMany ? null : _cancelPick),
+                const SizedBox(width: 8),
+                HeaderButton('Futa ${_picked.length}',
+                    color: C.red,
+                    height: 38,
+                    padding: 12,
+                    fontSize: 14,
+                    onTap: _picked.isEmpty || _deletingMany ? null : _deletePicked),
+              ])
+            : Row(mainAxisSize: MainAxisSize.min, children: [
+                HeaderIconButton(AppIcons.history,
+                    onTap: () async {
+                      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ReceiptHistoryScreen()));
+                      if (mounted) _load();
+                    }),
+                const SizedBox(width: 12),
+                HeaderButton('+ Risiti', height: 42, borderWidth: 1.5, padding: 16, weight: FontWeight.w600, onTap: _open ? null : _openNew),
+              ]),
       ),
       body: _loading
           ? const SizedBox.expand()
@@ -307,14 +418,24 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
                       SectionTitle(_day == dayOnly(DateTime.now()) ? 'Risiti za leo' : 'Risiti za ${dateShortDay(_day)}',
                           padding: const EdgeInsets.fromLTRB(2, 14, 2, 8)),
                       for (final (i, r) in rows.indexed)
-                        _RcCard(
-                          row: r,
-                          no: i + 1,
-                          highlight: r.id == _newId,
-                          onTap: () async {
-                            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReceiptScreen(id: r.id)));
-                            if (mounted) _load();
-                          },
+                        SwipeToDelete(
+                          enabled: !_open && !_selecting,
+                          onDeleted: () => _deleteOne(r),
+                          child: _RcCard(
+                            row: r,
+                            no: i + 1,
+                            highlight: r.id == _newId || _picked.contains(r.id),
+                            selecting: _selecting,
+                            pickedNo: _pickNo(r.id),
+                            onLongPress: _open ? null : () => _togglePick(r.id),
+                            onTap: _selecting
+                                ? () => _togglePick(r.id)
+                                : () async {
+                                    await Navigator.of(context)
+                                        .push(MaterialPageRoute(builder: (_) => ReceiptScreen(id: r.id)));
+                                    if (mounted) _load();
+                                  },
+                          ),
                         ),
                     ]),
                   if (_open) _window(),
@@ -521,29 +642,46 @@ class _RcCard extends StatelessWidget {
   /// na namba yake kwenye kisanduku chake.
   final int no;
   final bool highlight;
+
+  /// Wakati wa kuchagua: namba ya kisanduku inakuwa duara la uteuzi.
+  final bool selecting;
+  final int? pickedNo;
   final VoidCallback onTap;
-  const _RcCard({required this.row, required this.no, this.highlight = false, required this.onTap});
+  final VoidCallback? onLongPress;
+  const _RcCard({
+    required this.row,
+    required this.no,
+    this.highlight = false,
+    this.selecting = false,
+    this.pickedNo,
+    required this.onTap,
+    this.onLongPress,
+  });
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Box(
           onTap: onTap,
+          onLongPress: onLongPress,
           radius: 12,
           color: highlight ? C.blue3 : null,
           border: highlight ? C.blue : C.cardLine,
           padding: const EdgeInsets.fromLTRB(12, 13, 12, 13),
           child: Row(children: [
-            Container(
-              width: 26,
-              height: 26,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: highlight ? Colors.white : C.blue2,
-                borderRadius: BorderRadius.circular(8),
+            if (selecting)
+              PickBadge(no: pickedNo, size: 26)
+            else
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: highlight ? Colors.white : C.blue2,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text('$no', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: C.blue, height: 1.1, fontFeatures: tabular)),
               ),
-              child: Text('$no', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: C.blue, height: 1.1, fontFeatures: tabular)),
-            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1091,6 +1229,9 @@ class _ReceiptHistoryScreenState extends State<ReceiptHistoryScreen> {
   Timer? _debounce;
   int _seq = 0;
 
+  /// Risiti zilizofutwa zinaondoka papo hapo, kabla ya kupakia upya orodha.
+  final Set<String> _gone = {};
+
   @override
   void initState() {
     super.initState();
@@ -1131,6 +1272,7 @@ class _ReceiptHistoryScreenState extends State<ReceiptHistoryScreen> {
         _before = h.nextBefore;
         _loading = false;
         _more = false;
+        if (!more) _gone.clear();
       });
     } catch (e) {
       if (!mounted || seq != _seq) return;
@@ -1139,6 +1281,27 @@ class _ReceiptHistoryScreenState extends State<ReceiptHistoryScreen> {
         _loading = false;
         _more = false;
       });
+    }
+  }
+
+  /// Sukuma kadi → thibitisha → futa risiti moja, kisha orodha ipakiwe upya.
+  Future<void> _deleteOne(ReceiptRow row) async {
+    final ok = await confirmDelete(
+      context,
+      title: 'Futa risiti hii?',
+      message: 'Risiti Na. ${row.number} itatoweka kwenye orodha na ripoti, na stock ya bidhaa zake itarudi.',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _gone.add(row.id));
+    try {
+      await Api.i.deleteReceipt(row.id);
+      if (!mounted) return;
+      HomeBus.refresh();
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _gone.remove(row.id));
+      showError(context, e);
     }
   }
 
@@ -1214,15 +1377,18 @@ class _ReceiptHistoryScreenState extends State<ReceiptHistoryScreen> {
                         Text(money(d.total), style: const TextStyle(fontSize: 13, color: C.muted, fontFeatures: tabular)),
                       ]),
                     ),
-                    for (final r in d.rows)
+                    for (final r in d.rows.where((r) => !_gone.contains(r.id)))
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                        child: _HistCard(
-                          row: r,
-                          onTap: () async {
-                            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReceiptScreen(id: r.id)));
-                            _load();
-                          },
+                        child: SwipeToDelete(
+                          onDeleted: () => _deleteOne(r),
+                          child: _HistCard(
+                            row: r,
+                            onTap: () async {
+                              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReceiptScreen(id: r.id)));
+                              _load();
+                            },
+                          ),
                         ),
                       ),
                   ],
