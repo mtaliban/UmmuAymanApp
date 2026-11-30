@@ -98,6 +98,12 @@ abstract class Api {
   /// risiti iliyobaki inarudishwa.
   Future<Receipt> deleteReceiptItem(String id, String itemId);
 
+  /// POST /receipts/{id}/items — bidhaa MPYA inaongezwa kwenye risiti
+  /// iliyoandikwa: risiti ni ile ile, namba haibadiliki. Stock inatolewa kwa
+  /// mstari mpya na jumla zinahesabiwa upya server.
+  Future<Receipt> addReceiptItem(String id,
+      {String? variantId, required String name, required int qty, required int price, int? discount, int? buying});
+
   /// PATCH /receipts/{id} — mteja (jina · simu · mahali) na/au tarehe ya risiti.
   Future<Receipt> updateReceipt(String id, {String? name, String? phone, String? address, String? date});
 
@@ -451,6 +457,18 @@ class HttpApi extends Api {
   @override
   Future<Receipt> deleteReceiptItem(String id, String itemId) async =>
       Receipt.fromJson(_m(await _send('DELETE', '/receipts/$id/items/$itemId')));
+
+  @override
+  Future<Receipt> addReceiptItem(String id,
+          {String? variantId, required String name, required int qty, required int price, int? discount, int? buying}) async =>
+      Receipt.fromJson(_m(await _send('POST', '/receipts/$id/items', body: {
+        'variant_id': (variantId == null || variantId.isEmpty) ? null : variantId,
+        'name': name.trim(),
+        'qty': qty,
+        'price': price,
+        'discount': discount ?? 0,
+        if (buying != null) 'buying': buying,
+      })));
 
   @override
   Future<Receipt> updateReceipt(String id, {String? name, String? phone, String? address, String? date}) async {

@@ -639,6 +639,27 @@ class MockApi extends Api {
   }
 
   @override
+  Future<Receipt> addReceiptItem(String id,
+      {String? variantId, required String name, required int qty, required int price, int? discount, int? buying}) async {
+    final r = _receiptOr404(id);
+    final vid = variantId ?? '';
+    final v = vid.isEmpty ? null : _v(vid);
+    if (v != null && v.qty < qty) throw ApiException('${v.name}: zipo ${v.qty} tu', 400);
+    if (v != null) v.qty -= qty;
+    r.items.add(ReceiptItem(
+      id: 'i${DateTime.now().microsecondsSinceEpoch}',
+      variantId: vid,
+      name: name.trim(),
+      category: v?.productName ?? '',
+      qty: qty,
+      price: price,
+      discount: discount ?? 0,
+      buying: buying ?? v?.buying ?? 0,
+    ));
+    return _d(r);
+  }
+
+  @override
   Future<Receipt> updateReceipt(String id, {String? name, String? phone, String? address, String? date}) async {
     final r = _receiptOr404(id);
     final at = date == null ? r.createdAt : (DateTime.tryParse(date) ?? r.createdAt);

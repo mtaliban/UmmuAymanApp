@@ -1110,3 +1110,110 @@ docker logs -f ummu-api 2>&1 | grep -E "POLEPOLE|ERROR|Traceback"
 - [ ] `POST /daily/{d}/expenses` mara mbili na `client_id` ile ile → gharama moja
 - [ ] `POST /receipts` mara mbili na `client_id` ile ile → risiti moja, namba ile ile
 - [ ] Index za `lines.client_id` / `expenses.client_id` / `receipts.client_id` zimeundwa
+- [ ] `POST /receipts/{id}/items` inaongeza mstari kwenye risiti **hiyo hiyo** (namba ile ile), stock inapungua, jumla zinahesabiwa upya
+
+---
+
+## 12. Nyongeza: kuongeza bidhaa kwenye risiti iliyoandikwa
+
+App (kitufe “Ongeza bidhaa” kwenye dirisha la **Hariri bidhaa**) sasa inaita
+`POST /receipts/{id}/items` — risiti ni ile ile, namba haibadiliki. Kama route
+hii haipo, app inapata `405 Method Not Allowed` na kuandika
+“Seva haijawezesha kuongeza bidhaa kwenye risiti bado”.
+
+Bandika hii kwenye `app/routers/receipts.py` (kando ya `edit_receipt_item`):
+
+```python
+class ReceiptItemAdd(BaseModel):
+    variant_id: str | None = None
+    name: str | None = None
+    qty: int = 1
+    price: int = 0
+    discount: int = 0
+    buying: int | None = None
+
+
+@router.post("/receipts/{receipt_id}/items")
+async def add_receipt_item(receipt_id: str, body: ReceiptItemAdd, shop=Depends(current_shop)):
+    """Kuongeza bidhaa MPYA kwenye risiti iliyoandikwa (namba haibadiliki).
+
+    Stock inatolewa kwa mstari mpya (`receipt_edit`) na jumla zinahesabiwa
+    upya kwa `receipt_json` — jibu ni risiti kamili, sawa na `GET /receipts/{id}`.
+    """
+    try:
+        oid = ObjectId(receipt_id)
+    except Exception:
+        err(404, "Risiti haipo")
+
+    r = await db.receipts.find_one({"_id": oid, "shop_id": shop["_id"]})
+    if not r:
+        err(404, "Risiti haipo")
+    if r.get("cancelled") or r.get("status") == "cancelled":
+        err(400, "Risiti imekwisha kufutwa")
+
+    qty = int(body.qty or 0)
+    price = int(body.price or 0)
+    disc = int(body.discount or 0)
+    if qty < 1:
+        err(422, "Jaza idadi")
+    if price < 1:
+        err(422, "Jaza bei")
+    if disc < 0 or disc > price:
+        err(422, "Punguzo ni kubwa kuliko bei")
+
+    v = None
+    if body.variant_id:
+        try:
+            v = await db.variants.find_one({"_id": ObjectId(body.variant_id), "shop_id": shop["_id"]})
+        except Exception:
+            v = None
+        if not v:
+            err(404, "Bidhaa haipo kwenye stock")
+
+    name = (body.name or "").strip() or (v or {}).get("name", "")
+    if not name:
+        err(422, "Chagua au andika bidhaa")
+
+    if v:
+        res = await db.variants.update_one(
+            {"_id": v["_id"], "shop_id": shop["_id"], "qty": {"$gte": qty}},
+            {"$inc": {"qty": -qty}},
+        )
+        if res.modified_count == 0:
+            err(400, f"{v['name']}: zipo {int(v.get('qty', 0))} tu")
+        await db.stock_movements.insert_one({
+            "shop_id": shop["_id"],
+            "variant_id": v["_id"],
+            "qty": -qty,
+            "reason": "receipt_edit",
+            "at": datetime.now(TZ),
+        })
+
+    p = await db.products.find_one({"_id": v["product_id"]}, {"name": 1}) if v else None
+    item = {
+        "id": str(ObjectId()),
+        "variant_id": v["_id"] if v else None,
+        "name": (v or {}).get("name") or name,
+        "category": (p or {}).get("name", ""),
+        "qty": qty,
+        "price": price,
+        "discount": disc,
+        "buying": int(body.buying if body.buying is not None else (v or {}).get("buying", 0)),
+    }
+
+    await db.receipts.update_one({"_id": r["_id"]}, {"$push": {"items": item}})
+    fresh = await db.receipts.find_one({"_id": r["_id"]})
+    return await receipt_json(shop, fresh)
+```
+
+**Lazima:** `item_json()` (iliyopo kwenye faili hilo) irudishe `id` ya mstari —
+app inaitumia kwa `PATCH`/`DELETE` ya mstari huo. Kama haitoi, ongeza:
+
+```python
+def item_json(it: dict) -> dict:
+    ...
+    return {
+        "id": str(it.get("id") or it.get("_id", "")),
+        # … fields zilizopo tayari (name, category, qty, price, discount, amount)
+    }
+```
