@@ -240,30 +240,8 @@ class ReceiptPdf {
       ],
     ));
 
-    // ===== Ukurasa wa bango (picha halisi ya bango la duka) —
-    // Unakuja nyuma ya risiti: mteja anapopakua/ku-share PDF anapata risiti
-    // na bango lenye bidhaa, bei na namba za kuwasiliana.
-    final bango = await _bango();
-    if (bango != null) {
-      doc.addPage(pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(16),
-        build: (ctx) => pw.Center(child: pw.Image(bango, fit: pw.BoxFit.contain)),
-      ));
-    }
-
+    // Risiti ni ukurasa mmoja tu — hakuna ukurasa wa picha/bango nyuma yake.
     return doc;
-  }
-
-  /// Picha ya bango iliyowekwa ndani ya app (`assets/brand/bango.jpg`).
-  /// Ikikosekana, PDF inaendelea bila ukurasa wa bango (haisimami).
-  static Future<pw.MemoryImage?> _bango() async {
-    try {
-      final b = await rootBundle.load('assets/brand/bango.jpg');
-      return pw.MemoryImage(b.buffer.asUint8List());
-    } catch (_) {
-      return null;
-    }
   }
 
   // ---------- jedwali
