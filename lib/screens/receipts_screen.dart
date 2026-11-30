@@ -25,8 +25,8 @@ import 'pin_screen.dart';
 ///
 /// C0 GET /receipts?date={leo} · C1 POST /receipts · C2 GET /receipts/{id} ·
 /// C3 GET /receipts/history · S0 GET /products/search-list.
-/// Dirisha la risiti liko JUU ya kibodi (si bottom-sheet), X inahifadhi na
-/// kufunga, ukurasa wa risiti ni ukurasa mzima (si dialog).
+/// Dirisha la risiti liko JUU ya kibodi (si bottom-sheet), X inafunga papo
+/// hapo na kuhifadhi kwa nyuma, ukurasa wa risiti ni ukurasa mzima (si dialog).
 class ReceiptsScreen extends StatefulWidget {
   final DateTime? initialDay;
   const ReceiptsScreen({super.key, this.initialDay});
@@ -41,7 +41,7 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
   Object? _loadError;
 
   String? _newId;
-  bool _open = false, _busy = false;
+  bool _open = false;
   String? _error;
 
   // Kufuta kwenye orodha: sukuma kadi → risiti moja, au gandamiza →
@@ -164,7 +164,7 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
 
   /// Gandamiza kadi → unaanza kuchagua; gusa tena kuachana nayo.
   void _togglePick(String id) {
-    if (_busy || _deletingMany) return;
+    if (_deletingMany) return;
     setState(() {
       if (!_selecting) {
         _selecting = true;
@@ -257,7 +257,6 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
   /// Next inawaka: Idadi > 0, Bei > 0, Punguzo ≤ Bei (jina jipya: Buying imejazwa).
   /// Idadi HAIKAGULIWI dhidi ya "zipo".
   bool get _canNext =>
-      !_busy &&
       parseMoney(_qty.text) > 0 &&
       parseMoney(_price.text) > 0 &&
       parseMoney(_disc.text) <= parseMoney(_price.text) &&
@@ -309,22 +308,19 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
     _keepAbove();
   }
 
-  /// X: kama kuna bidhaa → C1 kisha funga; bila bidhaa → funga tu.
-  /// Ikishindwa, dirisha linabaki wazi na kosa linaonekana ndani.
+  /// X: funga dirisha PAPO HAPO — hakuna loading. Kama kuna bidhaa, risiti
+  /// inahifadhiwa kwa nyuma (C1); ikishindwa, kosa linaonekana kwenye dirisha
+  /// dogo badala ya kuacha dirisha wazi lenye spinner.
   Future<void> _closeWindow() async {
-    if (_items.isEmpty) {
-      _reset();
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+    final items = List<ReceiptItem>.of(_items);
+    final name = _name.text.trim();
+    final phone = _phone.text.trim();
+    final loc = _loc.text.trim();
+    _reset(); // dirisha linafunga mara moja
+    if (items.isEmpty) return;
     try {
-      final r = await Api.i.createReceipt(
-          name: _name.text.trim(), phone: _phone.text.trim(), location: _loc.text.trim(), items: _items);
+      final r = await Api.i.createReceipt(name: name, phone: phone, location: loc, items: items);
       if (!mounted) return;
-      _reset();
       setState(() {
         _newId = r.id;
         _day = dayOnly(DateTime.now());
@@ -335,9 +331,7 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
         if (mounted) setState(() => _newId = null);
       });
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) showErrorDialog(context, 'Risiti haikuhifadhiwa.\n\n$e');
     }
   }
 
@@ -493,15 +487,13 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
             Text('Na. $_nextNo', style: const TextStyle(fontSize: 12.5, color: C.muted, fontFeatures: tabular)),
             const Spacer(),
             InkWell(
-              onTap: _busy ? null : _closeWindow,
+              onTap: _closeWindow,
               borderRadius: BorderRadius.circular(8),
               child: Container(
                 width: 30,
                 height: 30,
                 decoration: BoxDecoration(color: C.soft, borderRadius: BorderRadius.circular(8), border: Border.all(color: C.line)),
-                child: _busy
-                    ? const Padding(padding: EdgeInsets.all(8), child: DotsLoader(size: 3))
-                    : const Icon(Icons.close_rounded, size: 16, color: C.text),
+                child: const Icon(Icons.close_rounded, size: 16, color: C.text),
               ),
             ),
           ]),
