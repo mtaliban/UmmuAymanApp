@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io' show File;
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
@@ -513,9 +514,18 @@ class HttpApi extends Api {
   @override
   Future<DailySheet> scanNotebook(String date, File image) async {
     final t = await _getToken();
+    // Seva inakataa sehemu ya multipart isiyo na Content-Type wa picha:
+    // `application/octet-stream` (ile ya kawaida ya Dart) hurudisha 422
+    // “Picha si sahihi” kila mara, kwa hiyo tunaitaja kulingana na faili.
+    final png = await _isPng(image);
     final req = http.MultipartRequest('POST', Uri.parse('$kBaseUrl/daily/$date/scan'))
       ..headers['Authorization'] = 'Bearer $t'
-      ..files.add(await http.MultipartFile.fromPath('image', image.path));
+      ..files.add(await http.MultipartFile.fromPath(
+        'image',
+        image.path,
+        filename: png ? 'daftari.png' : 'daftari.jpg',
+        contentType: MediaType('image', png ? 'png' : 'jpeg'),
+      ));
     final http.StreamedResponse s;
     try {
       s = await req.send().timeout(const Duration(seconds: 90));
@@ -545,6 +555,18 @@ class HttpApi extends Api {
     await DiskCache.clear();
     Live.dataChanged();
     return DailySheet.fromJson(_m(data));
+  }
+
+  /// Faili ni PNG? (vinginevyo tunaituma kama JPEG)
+  static Future<bool> _isPng(File f) async {
+    try {
+      final raf = await f.open();
+      final h = await raf.read(8);
+      await raf.close();
+      return h.length > 7 && h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
