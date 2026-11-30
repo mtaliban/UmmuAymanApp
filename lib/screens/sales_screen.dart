@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../api/api.dart';
 import '../api/live.dart';
@@ -296,33 +297,13 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       return;
     }
     if (x == null || !mounted) return;
-    // Ukaguzi KABLA ya kutuma: seva inakataa faili kubwa kuliko 6 MB na zile
-    // ambazo si JPG/PNG — hapo ndipo ujumbe “Picha si sahihi” unatoka.
-    final f = File(x.path);
-    final int size;
-    final Uint8List head;
-    try {
-      size = await f.length();
-      final raf = await f.open();
-      head = await raf.read(12);
-      await raf.close();
-    } catch (_) {
-      if (mounted) showErrorDialog(context, 'Picha haipatikani — jaribu tena');
-      return;
-    }
-    final jpeg = head.length > 2 && head[0] == 0xFF && head[1] == 0xD8;
-    final png = head.length > 7 && head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47;
-    if (!jpeg && !png) {
+    // Kila picha inayotumwa LAZIMA iwe JPG/PNG na chini ya 6 MB — seva
+    // inakataa vinginevyo kwa ujumbe mmoja tu: “Picha si sahihi”.
+    final pic = await _uploadable(File(x.path));
+    if (pic == null) {
       if (mounted) {
         showErrorDialog(context,
-            'Picha hii haisomwi na app (si JPG wala PNG).\n\nPiga picha kwa “Piga picha daftari”, au ibadilishe kuwa JPG kisha ujaribu tena.');
-      }
-      return;
-    }
-    if (size > 6 * 1024 * 1024) {
-      if (mounted) {
-        showErrorDialog(context,
-            'Picha ni kubwa mno (${(size / (1024 * 1024)).toStringAsFixed(1)} MB).\n\nApp inakubali hadi 6 MB — piga picha mpya badala ya kuchagua hii.');
+            'Picha hii haisomwi na app.\n\nPiga picha mpya kwa “Piga picha daftari”, au tumia picha ya JPG/PNG.');
       }
       return;
     }
@@ -335,16 +316,76 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       barrierColor: Colors.black26,
       builder: (_) => ReadingDialog(error: err),
     );
+    DailySheet? got;
+    String? fail;
     try {
-      final d = await Api.i.scanNotebook(_day, File(x.path));
-      if (!mounted) return;
+      got = await Api.i.scanNotebook(_day, pic);
+    } on ApiException catch (e) {
+      fail = e.message;
+      // 422: jaribu tena kwa picha iliyopunguzwa/kuwa PNG (mara moja).
+      if (e.status == 422 && e.message.toLowerCase().contains('si sahihi')) {
+        final alt = await _uploadable(File(x.path), force: true);
+        if (alt != null && alt.path != pic.path) {
+          try {
+            got = await Api.i.scanNotebook(_day, alt);
+            fail = null;
+          } on ApiException catch (e2) {
+            fail = e2.message;
+          }
+        }
+      }
+    } catch (_) {
+      fail = 'Picha haikusomeka — jaribu nyingine';
+    }
+    if (!mounted) return;
+    if (got != null) {
       Navigator.of(context, rootNavigator: true).pop();
-      setState(() => _d = d);
+      setState(() => _d = got);
       HomeBus.refresh();
-    } catch (e) {
-      err.value = e is ApiException ? e.message : 'Picha haikusomeka — jaribu nyingine';
-      await Future.delayed(const Duration(seconds: 3));
+    } else {
+      final mb = (await pic.length()) / (1024 * 1024);
+      err.value = '${fail ?? 'Picha haikusomeka — jaribu nyingine'}\n(${mb.toStringAsFixed(1)} MB)';
+      await Future.delayed(const Duration(seconds: 4));
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+
+  /// Picha ya kutuma: JPG/PNG chini ya 6 MB. Ile kubwa au isiyojulikana
+  /// hupunguzwa hadi 1600px na kuhifadhiwa kama PNG (seva inaisoma daima).
+  /// `force` = badilisha hata ikiwa ni JPG/PNG ndogo (jaribio la pili).
+  Future<File?> _uploadable(File src, {bool force = false}) async {
+    try {
+      final size = await src.length();
+      if (!force && size <= 5 * 1024 * 1024 && await _isJpegPng(src)) return src;
+      final bytes = await src.readAsBytes();
+      final dir = await getTemporaryDirectory();
+      for (final w in const [1200, 900, 700]) {
+        final codec = await ui.instantiateImageCodec(bytes, targetWidth: w);
+        final frame = await codec.getNextFrame();
+        final data = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+        frame.image.dispose();
+        codec.dispose();
+        if (data == null) continue;
+        final out = File('${dir.path}/daftari-$w-${DateTime.now().millisecondsSinceEpoch}.png');
+        await out.writeAsBytes(data.buffer.asUint8List(), flush: true);
+        if (await out.length() <= 6 * 1024 * 1024) return out;
+        await out.delete();
+      }
+    } catch (_) {
+      // Picha isiyosomwa na kifaa (mf. HEIC) — mwite aipige kwa kamera.
+    }
+    return null;
+  }
+
+  Future<bool> _isJpegPng(File f) async {
+    final raf = await f.open();
+    try {
+      final h = await raf.read(12);
+      final jpeg = h.length > 2 && h[0] == 0xFF && h[1] == 0xD8;
+      final png = h.length > 7 && h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47;
+      return jpeg || png;
+    } finally {
+      await raf.close();
     }
   }
 
