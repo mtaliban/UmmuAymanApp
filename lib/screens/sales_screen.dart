@@ -258,7 +258,8 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     _keepAbove(target: tab == _Tab.gharama ? _expKey : null);
   }
 
-  /// Kitufe cha +: dirisha dogo “Ongeza” — Andika mwenyewe · Piga picha daftari (D1).
+  /// Kitufe cha +: dirisha dogo “Ongeza” — Andika mwenyewe · Piga picha daftari ·
+  /// Chagua picha kwenye simu (D1).
   Future<void> _plus() async {
     final c = await showDialog<String>(
       context: context,
@@ -268,6 +269,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     if (!mounted) return;
     if (c == 'write') await _addProduct();
     if (c == 'scan') await _scan();
+    if (c == 'pick') await _scan(gallery: true);
   }
 
   /// Fomu ya kuandika mwenyewe: inafunguka moja kwa moja kwenye tabo ya Bidhaa.
@@ -278,13 +280,18 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     _openAdd(_Tab.bidhaa);
   }
 
-  /// D2–D4: kamera → “Inasoma daftari…” → kadi zinajazwa zenyewe.
-  Future<void> _scan() async {
+  /// D2–D4: kamera (au picha iliyochaguliwa kwenye simu) → “Inasoma daftari…”
+  /// → data inasomwa na kuingizwa kwenye mauzo ya siku.
+  Future<void> _scan({bool gallery = false}) async {
     final XFile? x;
     try {
-      x = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 2000, imageQuality: 85);
+      x = await ImagePicker().pickImage(
+        source: gallery ? ImageSource.gallery : ImageSource.camera,
+        maxWidth: 2000,
+        imageQuality: 85,
+      );
     } catch (_) {
-      if (mounted) showErrorDialog(context, 'Kamera haipatikani');
+      if (mounted) showErrorDialog(context, gallery ? 'Picha hazipatikani kwenye simu' : 'Kamera haipatikani');
       return;
     }
     if (x == null || !mounted) return;
@@ -304,7 +311,7 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       setState(() => _d = d);
       HomeBus.refresh();
     } catch (e) {
-      err.value = e is ApiException ? e.message : 'Haikusomeka — piga picha tena';
+      err.value = e is ApiException ? e.message : 'Picha haikusomeka — jaribu nyingine';
       await Future.delayed(const Duration(seconds: 3));
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
     }
@@ -1048,6 +1055,11 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
             _IconBtn(svg: AppIcons.history, onTap: _openHistory),
             const SizedBox(width: 8),
           ],
+          // Piga picha daftari moja kwa moja (bila kupitia +).
+          if (widget.date == null) ...[
+            _IconBtn(svg: AppIcons.camera, onTap: _busy ? null : () => _scan()),
+            const SizedBox(width: 8),
+          ],
           _IconBtn(icon: Icons.add_rounded, filled: true, onTap: _busy ? null : _plus),
         ]),
       ),
@@ -1701,6 +1713,8 @@ class AddChoiceDialog extends StatelessWidget {
             _opt(context, AppIcons.pencil, 'Andika mwenyewe', 'write'),
             const SizedBox(height: 10),
             _opt(context, AppIcons.camera, 'Piga picha daftari', 'scan'),
+            const SizedBox(height: 10),
+            _opt(context, AppIcons.image, 'Chagua picha kwenye simu', 'pick'),
           ]),
         ),
       );
