@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../utils/format.dart';
+import 'brand_mark.dart';
 
 /// RISITI kama HATI (ukurasa mweupe), si picha ya PDF.
 ///
@@ -71,7 +72,7 @@ class ReceiptPage extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               // ---------- kichwa
               Row(children: [
-                Image.asset('assets/brand/logo.png', height: 62),
+                const BrandMark(),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

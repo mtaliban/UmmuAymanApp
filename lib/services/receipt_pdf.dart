@@ -47,20 +47,15 @@ class ReceiptPdf {
         : '+$n';
   }
 
-  // ---------- fonts & logo
-  static Future<({pw.Font reg, pw.Font semi, pw.Font bold, pw.Font xbold, pw.Font sig, pw.MemoryImage? logo})> _assets() async {
+  // ---------- fonts
+  static Future<({pw.Font reg, pw.Font semi, pw.Font bold, pw.Font xbold, pw.Font sig})> _assets() async {
     Future<pw.Font> f(String p) async => pw.Font.ttf(await rootBundle.load(p));
-    pw.MemoryImage? logo;
-    try {
-      logo = pw.MemoryImage((await rootBundle.load('assets/brand/logo.png')).buffer.asUint8List());
-    } catch (_) {}
     return (
       reg: await f('assets/fonts/Inter-Regular.ttf'),
       semi: await f('assets/fonts/Inter-SemiBold.ttf'),
       bold: await f('assets/fonts/Inter-Bold.ttf'),
       xbold: await f('assets/fonts/Inter-ExtraBold.ttf'),
       sig: await f('assets/fonts/GreatVibes-Regular.ttf'),
-      logo: logo,
     );
   }
 
@@ -105,18 +100,27 @@ class ReceiptPdf {
         pw.SizedBox(height: 30),
         // ===== Kichwa
         pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
-          a.logo != null
-              ? pw.Container(width: 66, height: 66, child: pw.Image(a.logo!, fit: pw.BoxFit.contain))
-              : pw.Container(
-                  width: 66,
-                  height: 66,
-                  alignment: pw.Alignment.center,
-                  decoration: pw.BoxDecoration(
-                    borderRadius: pw.BorderRadius.circular(8),
-                    border: pw.Border.all(color: PdfColor.fromHex('#9CA3AF'), width: 1.2, style: pw.BorderStyle.dashed),
-                  ),
-                  child: pw.Text('LOGO', style: st(9, font: a.bold, color: PdfColor.fromHex('#9CA3AF'))),
-                ),
+          // Nembo ya duka: kisanduku cha zambarau chenye mpaka wa dhahabu —
+          // rangi zile zile za bango la duka (si picha).
+          pw.Container(
+            width: 80,
+            height: 62,
+            alignment: pw.Alignment.center,
+            decoration: pw.BoxDecoration(
+              gradient: pw.LinearGradient(colors: [PdfColor.fromHex('#6A1B9A'), PdfColor.fromHex('#4A148C')]),
+              borderRadius: pw.BorderRadius.circular(11),
+              border: pw.Border.all(color: PdfColor.fromHex('#F9C846'), width: 1.2),
+            ),
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6),
+            child: pw.FittedBox(
+              fit: pw.BoxFit.scaleDown,
+              child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+                pw.Text('Ummu Ayman', style: st(16, font: a.sig, color: PdfColor.fromHex('#F9C846'))),
+                pw.SizedBox(height: 1),
+                pw.Text('OUTFITS', style: st(6.4, font: a.xbold, color: PdfColors.white, spacing: 1.4)),
+              ]),
+            ),
+          ),
           pw.SizedBox(width: 14),
           pw.Expanded(
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
