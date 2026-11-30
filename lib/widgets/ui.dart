@@ -941,30 +941,60 @@ class DialogHeader extends StatelessWidget {
       ]);
 }
 
-/// Thibitisha kufuta — dirisha safi katikati: alama nyekundu, kichwa,
-/// maelezo na vitufe viwili vinavyojaza upana (Ghairi · Futa).
+/// Thibitisha kufuta — dirisha safi katikati: ✕ pembe ya juu, alama nyekundu
+/// yenye pete hafifu, kichwa, maelezo, mstari mwembamba, kisha vitufe viwili
+/// vinavyojaza upana (Ghairi hafifu · Futa jekundu).
 Future<bool> confirmDelete(BuildContext context,
     {required String title, required String message, String confirm = 'Futa'}) async {
   final r = await showCenterDialog<bool>(
     context,
-    builder: (c) => Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          width: 56,
-          height: 56,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(color: C.redSoft, shape: BoxShape.circle),
-          child: const AppIcon(AppIcons.trash, size: 25, color: C.red),
+    radius: 20,
+    builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
+      Align(
+        alignment: Alignment.topRight,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(0, 10, 10, 0),
+          child: InkWell(
+            onTap: () => Navigator.pop(c, false),
+            borderRadius: BorderRadius.circular(9),
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(color: C.soft, borderRadius: BorderRadius.circular(9)),
+              child: const Icon(Icons.close_rounded, size: 17, color: C.text2),
+            ),
+          ),
         ),
-        const SizedBox(height: 14),
-        Text(title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 17.5, height: 1.25, fontWeight: FontWeight.w800, color: C.text)),
-        const SizedBox(height: 7),
-        Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: C.muted, height: 1.45)),
-        const SizedBox(height: 20),
-        Row(children: [
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 2, 22, 20),
+        child: Column(children: [
+          Container(
+            width: 62,
+            height: 62,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: C.redSoft,
+              shape: BoxShape.circle,
+              border: Border.all(color: C.redLine, width: 1.2),
+            ),
+            child: const AppIcon(AppIcons.trash, size: 26, color: C.red),
+          ),
+          const SizedBox(height: 15),
+          Text(title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 18.5, height: 1.25, fontWeight: FontWeight.w800, color: C.text)),
+          const SizedBox(height: 8),
+          Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: C.muted, height: 1.5)),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Container(height: 1, color: C.line),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Row(children: [
           Expanded(child: _DialogButton('Ghairi', onTap: () => Navigator.pop(c, false))),
           const SizedBox(width: 10),
           Expanded(
@@ -972,13 +1002,14 @@ Future<bool> confirmDelete(BuildContext context,
                 icon: AppIcons.trash, filled: true, onTap: () => Navigator.pop(c, true)),
           ),
         ]),
-      ]),
-    ),
+      ),
+    ]),
   );
   return r == true;
 }
 
-/// Kitufe cha dirisha: upana kamili, urefu 44, radius 10.
+/// Kitufe cha dirisha: upana kamili, urefu 46, radius 12 — hafifu kwa Ghairi,
+/// jekundu lenye kivuli kwa Futa.
 class _DialogButton extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
@@ -988,14 +1019,16 @@ class _DialogButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
-          height: 44,
+          height: 46,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: filled ? C.red : Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: filled ? null : Border.all(color: C.cardLine, width: 1.2),
+            color: filled ? C.red : const Color(0xFFF3F4F6),
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: filled
+                ? const [BoxShadow(color: Color(0x33DC2626), blurRadius: 12, offset: Offset(0, 4))]
+                : null,
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (icon != null) ...[AppIcon(icon!, size: 16, color: Colors.white), const SizedBox(width: 7)],
