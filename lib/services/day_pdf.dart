@@ -11,148 +11,226 @@ import 'package:share_plus/share_plus.dart';
 import '../models/models.dart';
 import '../utils/format.dart';
 
-/// PDF ya "Mauzo ya siku" (M14): A4, font Inter, hakuna alama za risiti.
-final _blue = PdfColor.fromInt(0xFF0369A1);
-final _grey = PdfColor.fromInt(0xFF6B7280);
-final _line = PdfColor.fromInt(0xFFE5E7EB);
+/// PDF YA MAUZO YA SIKU (M14) — mtindo ule ule wa ripoti (`report_pdf.dart`):
+/// kichwa chenye mstari wa bluu · visanduku 4 · vichwa vya sehemu vya bluu ·
+/// jedwali lenye safu ya # · MAHESABU · mguu "Imetolewa … Ukurasa x / y".
+final _blue = PdfColor.fromHex('#0369A1');
+final _text = PdfColor.fromHex('#111827');
+final _grey = PdfColor.fromHex('#6B7280');
+final _grey2 = PdfColor.fromHex('#333333');
+final _boxLine = PdfColor.fromHex('#D9DEE3');
+final _rowLine = PdfColor.fromHex('#E3E6EA');
 
-Future<pw.ThemeData> _interTheme() async => pw.ThemeData.withFont(
-      base: pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-Regular.ttf')),
-      bold: pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-Bold.ttf')),
-    );
+const _months = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ago', 'Sep', 'Okt', 'Nov', 'Des'];
 
-pw.Widget _t(String s, {bool b = false, double size = 10, PdfColor? c, pw.TextAlign a = pw.TextAlign.left}) =>
-    pw.Text(s, textAlign: a, style: pw.TextStyle(fontSize: size, fontWeight: b ? pw.FontWeight.bold : pw.FontWeight.normal, color: c));
+late pw.Font _reg, _bold, _xbold;
 
-pw.Widget _cell(String s, {bool right = true, bool bold = false, PdfColor? color, double size = 10.5}) => pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-      child: _t(s, b: bold, size: size, c: color, a: right ? pw.TextAlign.right : pw.TextAlign.left),
-    );
+Future<void> _fonts() async {
+  Future<pw.Font> f(String p) async => pw.Font.ttf(await rootBundle.load(p));
+  _reg = await f('assets/fonts/Inter-Regular.ttf');
+  _bold = await f('assets/fonts/Inter-Bold.ttf');
+  _xbold = await f('assets/fonts/Inter-ExtraBold.ttf');
+}
 
-pw.Widget _head(String s, {bool right = true}) => _cell(s, right: right, bold: true, color: _blue, size: 8.5);
+pw.TextStyle _st(double size, {pw.Font? font, PdfColor? color, double spacing = 0}) =>
+    pw.TextStyle(font: font ?? _reg, fontSize: size, color: color ?? _text, letterSpacing: spacing);
 
-Future<Uint8List> dayPdfBytes(DailySheet d, Shop shop) async {
-  final doc = pw.Document(theme: await _interTheme());
-  final s = d.totals;
-  final all = d.all;
+String _neg(int v) => v == 0 ? '0' : '-${money(v)}';
 
-  pw.Widget sec(String t) => pw.Padding(
-        padding: const pw.EdgeInsets.only(top: 18, bottom: 4),
-        child: pw.Text(t, style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, letterSpacing: .8)),
-      );
-
-  doc.addPage(pw.MultiPage(
-    pageFormat: PdfPageFormat.a4,
-    margin: const pw.EdgeInsets.all(40),
-    // Mguu upo kwenye kila ukurasa: tarehe ya kutolewa + "Ukurasa N / M".
-    footer: (ctx) => pw.Column(mainAxisSize: pw.MainAxisSize.min, children: [
-      pw.Divider(color: _line, height: 12),
-      pw.Row(children: [
-        pw.Expanded(child: _t('Imetolewa ${dateTimeShort(DateTime.now())}', size: 8.5, c: _grey)),
-        _t('Ukurasa ${ctx.pageNumber} / ${ctx.pagesCount}', size: 8.5, c: _grey),
-      ]),
-    ]),
-    build: (_) => [
-      pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+/// Kichwa cha ukurasa: jina la duka (bluu) · mawasiliano, kulia "MAUZO YA SIKU".
+pw.Widget _header(DailySheet d, Shop shop) => pw.Container(
+      padding: const pw.EdgeInsets.only(bottom: 12),
+      decoration: pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: _blue, width: 1.5))),
+      child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         pw.Expanded(
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            _t(shop.name.toUpperCase(), b: true, size: 18, c: _blue),
-            _t('${shop.phone} · ${shop.email}', size: 10, c: _grey),
+            pw.Text(shop.name.toUpperCase(), style: _st(18, font: _xbold, color: _blue, spacing: .2)),
+            pw.SizedBox(height: 3),
+            pw.Text('${shop.phone} · ${shop.email}', style: _st(9, color: _grey)),
           ]),
         ),
         pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-          _t('MAUZO YA SIKU', b: true, size: 13),
-          _t(dateLong(d.date), size: 10, c: _grey),
+          pw.Text('MAUZO YA SIKU', style: _st(12, font: _xbold, spacing: .6)),
+          pw.SizedBox(height: 3),
+          pw.Text(dateLong(d.date), style: _st(9, color: _grey)),
         ]),
       ]),
-      pw.SizedBox(height: 16),
-      pw.Container(
-        decoration: pw.BoxDecoration(border: pw.Border.all(color: _line), borderRadius: pw.BorderRadius.circular(6)),
-        child: pw.Row(children: [
-          for (final (i, x) in [('Mauzo', s.sales), ('Mtaji', s.capital), ('Gharama', s.expenses), ('Faida halisi', s.net)].indexed)
-            pw.Expanded(
-              child: pw.Container(
-                padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-                decoration: i == 0 ? null : pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: _line))),
-                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  _t(x.$1, size: 9, c: _grey),
-                  _t(money(x.$2), b: true, size: 13, c: i == 3 ? _blue : null),
-                ]),
-              ),
-            ),
-        ]),
-      ),
-      sec('BIDHAA'),
-      pw.Table(
-        columnWidths: {0: const pw.FixedColumnWidth(20), 1: const pw.FlexColumnWidth(3)},
-        border: pw.TableBorder(horizontalInside: pw.BorderSide(color: _line)),
-        children: [
-          pw.TableRow(
-            decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(width: 1.5))),
-            children: [
-              _head('#', right: false),
-              _head('BIDHAA', right: false),
-              _head('IDADI'),
-              _head('SELLING'),
-              _head('BUYING'),
-              _head('MAUZO'),
-              _head('FAIDA'),
-            ],
-          ),
-          for (final (i, l) in all.indexed)
-            pw.TableRow(children: [
-              _cell('${i + 1}', right: false),
-              _cell(l.name, right: false),
-              _cell('${l.qty}'),
-              _cell(money(l.selling)),
-              _cell(money(l.buying)),
-              _cell(money(l.sales)),
-              _cell(money(l.profit), bold: true),
-            ]),
-          pw.TableRow(
-            decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(width: 1.5))),
-            children: [
-              _cell(''),
-              _cell('Jumla', right: false, bold: true),
-              _cell('${d.qty}', bold: true),
-              _cell(''),
-              _cell(''),
-              _cell(money(s.sales), bold: true),
-              _cell(money(s.productProfit), bold: true, color: _blue),
-            ],
-          ),
-        ],
-      ),
-      if (d.expenses.isNotEmpty) ...[
-        sec('GHARAMA'),
-        pw.Table(
-          border: pw.TableBorder(horizontalInside: pw.BorderSide(color: _line)),
-          children: [
-            pw.TableRow(
-              decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(width: 1.5))),
-              children: [_head('JINA', right: false), _head('KIASI')],
-            ),
-            for (final e in d.expenses) pw.TableRow(children: [_cell(e.name, right: false), _cell(money(e.amount))]),
-            pw.TableRow(children: [_cell('Jumla', right: false, bold: true), _cell(money(s.expenses), bold: true)]),
-          ],
+    );
+
+/// Visanduku 4: MAUZO · MTAJI · GHARAMA · FAIDA HALISI.
+pw.Widget _kpi(Summary s) {
+  pw.Widget cell(String l, int v, {bool first = false, bool blueV = false}) => pw.Expanded(
+        child: pw.Container(
+          padding: const pw.EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: first
+              ? null
+              : pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: _boxLine, width: 1))),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text(l, style: _st(8.5, font: _bold, color: _grey2, spacing: .8)),
+            pw.SizedBox(height: 3),
+            pw.Text(money(v), style: _st(14, font: _bold, color: blueV ? _blue : _text)),
+          ]),
         ),
-      ],
-      sec('HESABU YA SIKU'),
-      pw.Table(
-        border: pw.TableBorder(horizontalInside: pw.BorderSide(color: _line)),
-        children: [
-          for (final (a, v, b) in [
-            ('Mauzo', s.sales, 0),
-            ('Mtaji wa vilivyouzwa', s.capital, 0),
-            ('Faida ya bidhaa', s.productProfit, 1),
-            ('Gharama', s.expenses, 0),
-            ('Faida halisi', s.net, 2),
-          ])
-            pw.TableRow(children: [
-              _cell(a, right: false, bold: b > 0),
-              _cell(money(v), bold: b > 0, color: b == 2 ? _blue : null),
-            ]),
+      );
+  return pw.Container(
+    decoration: pw.BoxDecoration(
+      border: pw.Border.all(color: _boxLine, width: 1),
+      borderRadius: pw.BorderRadius.circular(5),
+    ),
+    child: pw.Row(children: [
+      cell('MAUZO', s.sales, first: true),
+      cell('MTAJI', s.capital),
+      cell('GHARAMA', s.expenses),
+      cell('FAIDA HALISI', s.net, blueV: true),
+    ]),
+  );
+}
+
+/// Kichwa cha sehemu: mstatili wa bluu wenye jina jeupe.
+pw.Widget _title(String t) => pw.Container(
+      width: double.infinity,
+      margin: const pw.EdgeInsets.only(top: 6, bottom: 6),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: pw.BoxDecoration(color: _blue, borderRadius: pw.BorderRadius.circular(3)),
+      child: pw.Text(t, style: _st(10.5, font: _xbold, color: PdfColors.white, spacing: 1)),
+    );
+
+/// Jedwali la sehemu: safu ya #, vichwa vidogo vya bluu, mistari myembamba,
+/// na mstari mweusi juu/chini ya jumla. Safu ya mwisho ni bluu na nzito.
+List<pw.Widget> _section(
+  String title, {
+  required List<String> head,
+  required List<double?> widths,
+  required List<List<String>> rows,
+  List<String>? total,
+  bool keepTogether = true,
+}) {
+  final n = head.length;
+  final cw = <int, pw.TableColumnWidth>{0: const pw.FixedColumnWidth(22)};
+  for (var i = 0; i < n; i++) {
+    cw[i + 1] = widths[i] == null ? const pw.FlexColumnWidth() : pw.FixedColumnWidth(widths[i]!);
+  }
+
+  pw.Widget cell(String v, int col, {bool isHead = false, bool isTotal = false}) {
+    final left = col <= 1;
+    final last = col == n;
+    pw.TextStyle style;
+    if (isHead) {
+      style = _st(7.5, font: _bold, color: _blue, spacing: .5);
+    } else if (col == 0) {
+      style = _st(8.6, font: _xbold);
+    } else if (last && v != '') {
+      style = _st(8.6, font: _bold, color: _blue);
+    } else if (isTotal) {
+      style = _st(8.6, font: _xbold);
+    } else {
+      style = _st(8.6);
+    }
+    return pw.Padding(
+      padding: pw.EdgeInsets.symmetric(horizontal: 6, vertical: isHead ? 5 : 4.3),
+      child: pw.Text(isHead ? v.toUpperCase() : v, style: style, textAlign: left ? pw.TextAlign.left : pw.TextAlign.right),
+    );
+  }
+
+  final table = pw.Table(
+    columnWidths: cw,
+    children: [
+      pw.TableRow(
+        repeat: true,
+        decoration: pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: _grey2, width: 1.2))),
+        children: [cell('#', 0, isHead: true), for (var i = 0; i < n; i++) cell(head[i], i + 1, isHead: true)],
+      ),
+      for (var r = 0; r < rows.length; r++)
+        pw.TableRow(
+          decoration: pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: _rowLine, width: .6))),
+          children: [cell('${r + 1}', 0), for (var i = 0; i < n; i++) cell(rows[r][i], i + 1)],
+        ),
+      if (total != null)
+        pw.TableRow(
+          decoration: pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: _grey2, width: 1.2))),
+          children: [pw.SizedBox(), for (var i = 0; i < n; i++) cell(total[i], i + 1, isTotal: true)],
+        ),
+    ],
+  );
+
+  final dbl = total == null
+      ? pw.Container(height: 0)
+      : pw.Column(children: [
+          pw.Container(height: .9, color: _grey2),
+          pw.SizedBox(height: 1.4),
+          pw.Container(height: .9, color: _grey2),
+        ]);
+
+  if (keepTogether) {
+    return [
+      pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        _title(title),
+        table,
+        dbl,
+        pw.SizedBox(height: 13),
+      ]),
+    ];
+  }
+  return [_title(title), table, dbl, pw.SizedBox(height: 13)];
+}
+
+Future<Uint8List> dayPdfBytes(DailySheet d, Shop shop) async {
+  await _fonts();
+  final now = DateTime.now();
+  final made = '${now.day} ${_months[now.month - 1]} ${now.year}, '
+      '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  final s = d.totals;
+  final all = d.all;
+
+  final doc = pw.Document();
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4,
+    margin: const pw.EdgeInsets.fromLTRB(40, 34, 40, 30),
+    footer: (c) => pw.Container(
+      margin: const pw.EdgeInsets.only(top: 10),
+      padding: const pw.EdgeInsets.only(top: 6),
+      decoration: pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: _boxLine, width: .6))),
+      child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+        pw.Text('Imetolewa $made', style: _st(7.5, color: _grey)),
+        pw.Text('Ukurasa ${c.pageNumber} / ${c.pagesCount}', style: _st(7.5, color: _grey)),
+      ]),
+    ),
+    build: (_) => [
+      _header(d, shop),
+      pw.SizedBox(height: 14),
+      _kpi(s),
+      pw.SizedBox(height: 14),
+      ..._section(
+        'BIDHAA ZILIZOUZWA',
+        head: const ['Bidhaa', 'Idadi', 'Mauzo', 'Mtaji', 'Faida'],
+        widths: const [null, 44, 72, 72, 72],
+        rows: [
+          for (final l in all) [l.name, '${l.qty}', money(l.sales), money(l.buying * l.qty), money(l.profit)],
         ],
+        total: ['Jumla', '${d.qty}', money(s.sales), money(s.capital), money(s.productProfit)],
+        keepTogether: false,
+      ),
+      if (d.expenses.isNotEmpty)
+        ..._section(
+          'GHARAMA',
+          head: const ['Gharama', 'Kiasi'],
+          widths: const [null, 80],
+          rows: [
+            for (final e in d.expenses) [e.name, money(e.amount)],
+          ],
+          total: ['Jumla', money(s.expenses)],
+        ),
+      ..._section(
+        'MAHESABU',
+        head: const ['Maelezo', 'Kiasi'],
+        widths: const [null, 80],
+        rows: [
+          ['Mauzo', money(s.sales)],
+          ['Mtaji wa bidhaa zilizouzwa', _neg(s.capital)],
+          ['Faida ya bidhaa', money(s.productProfit)],
+          ['Gharama', _neg(s.expenses)],
+        ],
+        total: ['Faida halisi', money(s.net)],
       ),
       pw.SizedBox(height: 26),
     ],
