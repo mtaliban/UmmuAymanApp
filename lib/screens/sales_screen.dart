@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -287,14 +288,44 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     try {
       x = await ImagePicker().pickImage(
         source: gallery ? ImageSource.gallery : ImageSource.camera,
-        maxWidth: 2000,
-        imageQuality: 85,
+        maxWidth: 1600,
+        imageQuality: 78,
       );
     } catch (_) {
       if (mounted) showErrorDialog(context, gallery ? 'Picha hazipatikani kwenye simu' : 'Kamera haipatikani');
       return;
     }
     if (x == null || !mounted) return;
+    // Ukaguzi KABLA ya kutuma: seva inakataa faili kubwa kuliko 6 MB na zile
+    // ambazo si JPG/PNG — hapo ndipo ujumbe “Picha si sahihi” unatoka.
+    final f = File(x.path);
+    final int size;
+    final Uint8List head;
+    try {
+      size = await f.length();
+      final raf = await f.open();
+      head = await raf.read(12);
+      await raf.close();
+    } catch (_) {
+      if (mounted) showErrorDialog(context, 'Picha haipatikani — jaribu tena');
+      return;
+    }
+    final jpeg = head.length > 2 && head[0] == 0xFF && head[1] == 0xD8;
+    final png = head.length > 7 && head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47;
+    if (!jpeg && !png) {
+      if (mounted) {
+        showErrorDialog(context,
+            'Picha hii haisomwi na app (si JPG wala PNG).\n\nPiga picha kwa “Piga picha daftari”, au ibadilishe kuwa JPG kisha ujaribu tena.');
+      }
+      return;
+    }
+    if (size > 6 * 1024 * 1024) {
+      if (mounted) {
+        showErrorDialog(context,
+            'Picha ni kubwa mno (${(size / (1024 * 1024)).toStringAsFixed(1)} MB).\n\nApp inakubali hadi 6 MB — piga picha mpya badala ya kuchagua hii.');
+      }
+      return;
+    }
     await _ensureOpen(); // siku iliyohifadhiwa inafunguliwa kwanza (S7)
     if (!mounted) return;
     final err = ValueNotifier<String?>(null);

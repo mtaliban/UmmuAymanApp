@@ -523,12 +523,21 @@ class HttpApi extends Api {
       throw ApiException('Hakuna mtandao — jaribu tena');
     }
     final r = await http.Response.fromStream(s);
-    final txt = utf8.decode(r.bodyBytes);
-    final data = txt.isEmpty ? null : jsonDecode(txt);
+    final txt = utf8.decode(r.bodyBytes, allowMalformed: true);
+    dynamic data;
+    try {
+      data = txt.trim().isEmpty ? null : jsonDecode(txt);
+    } catch (_) {
+      // Jibu si JSON (mf. 413 “Request Entity Too Large” kutoka kwa seva).
+      data = null;
+    }
     if (r.statusCode >= 400) {
-      final msg = (data is Map && data['detail'] is String)
-          ? data['detail'] as String
-          : 'Haikusomeka — piga picha tena';
+      final detail = data is Map ? data['detail'] : null;
+      final msg = detail is String
+          ? detail
+          : r.statusCode == 413
+              ? 'Picha ni kubwa mno — piga picha ndogo'
+              : 'Seva haikupokea picha (${r.statusCode}) — jaribu tena';
       throw ApiException(msg, r.statusCode);
     }
     // Mauzo yameingia — cache yote inafutwa, kurasa zipakie upya.
