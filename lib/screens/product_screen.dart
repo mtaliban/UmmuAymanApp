@@ -34,6 +34,11 @@ class _ProductScreenState extends State<ProductScreen> with UndoDelete {
   String? _selected;
   bool _adding = false;
 
+  // Kuchagua aina (kugandamiza kadi) kisha kufuta zilizochaguliwa — moja
+  // baada ya nyingine, kama kwenye Stock na Risiti.
+  bool _picking = false, _deletingMany = false;
+  final Set<String> _picked = {};
+
   /// Scroll ya orodha pekee (fomu ni ya Stack, haiscroll nayo).
   final _list = ScrollController();
 
@@ -103,6 +108,70 @@ class _ProductScreenState extends State<ProductScreen> with UndoDelete {
         api: () => Api.i.deleteStockVariant(v.id),
         onDone: (np) => _p = np,
       );
+
+  // --------------------------------------------------- kufuta aina kwa wingi
+
+  /// Namba ya uteuzi (1, 2, 3 …) kwa aina zilizochaguliwa.
+  int? _pickNo(String id) {
+    final i = _picked.toList().indexOf(id);
+    return i < 0 ? null : i + 1;
+  }
+
+  /// Gandamiza kadi ya aina → unaanza kuchagua; gusa tena kuachana nayo.
+  void _togglePick(String id) {
+    if (_deletingMany) return;
+    setState(() {
+      if (!_picking) {
+        _picking = true;
+        _picked
+          ..clear()
+          ..add(id);
+        return;
+      }
+      if (!_picked.remove(id)) _picked.add(id);
+      if (_picked.isEmpty) _picking = false;
+    });
+  }
+
+  void _cancelPick() => setState(() {
+        _picking = false;
+        _picked.clear();
+      });
+
+  /// Futa aina zilizochaguliwa — MOJA baada ya nyingine (K5 kwa kila moja).
+  Future<void> _deletePicked() async {
+    if (_picked.isEmpty || _deletingMany) return;
+    final vs = _vs.where((v) => _picked.contains(v.id)).toList();
+    if (vs.isEmpty) return;
+    final ok = await confirmDelete(
+      context,
+      title: vs.length == 1 ? 'Futa ${vs.first.name}?' : 'Futa aina ${vs.length}?',
+      message: vs.length == 1
+          ? '${vs.first.name} itaondolewa kwenye stock. Mauzo na risiti za zamani hazigusi.'
+          : 'Zitaondolewa kwenye stock moja baada ya nyingine. Mauzo na risiti za zamani hazigusi.',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _deletingMany = true);
+    StockProduct? last;
+    try {
+      for (final v in vs) {
+        last = await Api.i.deleteStockVariant(v.id);
+      }
+      if (mounted) HomeBus.refresh();
+    } catch (e) {
+      if (mounted) showErrorDialog(context, e is ApiException ? e.message : 'Hakuna mtandao — jaribu tena');
+    } finally {
+      if (mounted) {
+        setState(() {
+          if (last != null) _p = last;
+          _deletingMany = false;
+          _picking = false;
+          _picked.clear();
+        });
+        if (last == null) _load();
+      }
+    }
+  }
 
   /// Fomu ilipimwa upya (kibodi, hitilafu, nafasi iliyobaki): sasisha padding.
   void _measureForm(Size s) {
@@ -176,8 +245,24 @@ class _ProductScreenState extends State<ProductScreen> with UndoDelete {
         subtitle: p == null ? null : (p.hasVariants ? 'aina ${_vs.length}' : 'haina aina'),
         // Kurudi mraba 42 kando ya jina 24, kila kitu kimeshuka 44px.
         flatBack: true,
-        // Kitufe chenye maandishi: "+ Aina" (outline ya accent, 40 juu).
-        action: (p?.hasVariants ?? false) ? HeaderButton('+ Aina', onTap: _addType) : null,
+        // "+ Aina" kwa kawaida; wakati wa kuchagua: Ghairi + Futa n.
+        action: _picking
+            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                HeaderButton('Ghairi',
+                    height: 38,
+                    padding: 12,
+                    fontSize: 14,
+                    weight: FontWeight.w600,
+                    onTap: _deletingMany ? null : _cancelPick),
+                const SizedBox(width: 8),
+                HeaderButton('Futa ${_picked.length}',
+                    color: C.red,
+                    height: 38,
+                    padding: 12,
+                    fontSize: 14,
+                    onTap: _picked.isEmpty || _deletingMany ? null : _deletePicked),
+              ])
+            : ((p?.hasVariants ?? false) ? HeaderButton('+ Aina', onTap: _addType) : null),
       ),
       bottomNavigationBar: const AppNav(index: 2),
       body: _error != null
@@ -210,21 +295,45 @@ class _ProductScreenState extends State<ProductScreen> with UndoDelete {
             for (final (i, v) in _vs.indexed) ...[
               SwipeToDelete(
                 // Bidhaa isiyo na aina: kadi yake haisukumwi (inafutwa kwenye Stock).
-                enabled: p.hasVariants && _selected == null && !_adding,
+                enabled: p.hasVariants && _selected == null && !_adding && !_picking,
                 onDeleted: () => _deleteVariant(v),
-                child: _VariantCard(v, rank: i + 1, highlight: v.id == _hl || v.id == _selected || v.id == restoredId, onTap: () => _edit(v)),
+                child: _VariantCard(
+                  v,
+                  rank: i + 1,
+                  highlight: v.id == _hl || v.id == _selected || v.id == restoredId || _picked.contains(v.id),
+                  selecting: _picking,
+                  pickedNo: _pickNo(v.id),
+                  onLongPress: (p.hasVariants && _selected == null && !_adding) ? () => _togglePick(v.id) : null,
+                  onTap: () => _picking ? _togglePick(v.id) : _edit(v),
+                ),
               ),
               const SizedBox(height: 8),
             ],
-            const SizedBox(height: 14),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SmallButton(
-                'Futa bidhaa',
-                color: C.red,
-                icon: const AppIcon(AppIcons.trash, size: 15, color: C.red),
-                onTap: _deleteProduct,
-              ),
+            const SizedBox(height: 18),
+            // Kitufe cha kufuta bidhaa: upana kamili, jekundu hafifu chenye
+            // mpaka mwembamba — kiko mbali na vitendo vya kawaida ili
+            // kisigusiwe kwa bahati mbaya.
+            Box(
+              radius: 12,
+              color: C.redSoft,
+              border: C.redLine,
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+              onTap: (_picking || _deletingMany) ? null : _deleteProduct,
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: C.redLine, width: 1.2),
+                  ),
+                  child: const Center(child: AppIcon(AppIcons.trash, size: 15, color: C.red)),
+                ),
+                const SizedBox(width: 10),
+                const Text('Futa bidhaa',
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: C.red, letterSpacing: .2)),
+              ]),
             ),
           ],
         ),
@@ -296,8 +405,19 @@ class _VariantCard extends StatelessWidget {
   final StockVariant v;
   final int rank;
   final bool highlight;
+
+  /// Wakati wa kuchagua: namba ya kadi inakuwa duara la uteuzi.
+  final bool selecting;
+  final int? pickedNo;
   final VoidCallback onTap;
-  const _VariantCard(this.v, {required this.rank, required this.highlight, required this.onTap});
+  final VoidCallback? onLongPress;
+  const _VariantCard(this.v,
+      {required this.rank,
+      required this.highlight,
+      this.selecting = false,
+      this.pickedNo,
+      required this.onTap,
+      this.onLongPress});
 
   Widget _cell(String label, String value, {bool blue = false}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -320,15 +440,20 @@ class _VariantCard extends StatelessWidget {
         border: highlight ? C.blue : C.rule,
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Container(
-              width: 26,
-              height: 26,
-              margin: const EdgeInsets.only(right: 10),
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(color: C.rankBg, shape: BoxShape.circle),
-              child: Text('$rank', style: Txt.badge),
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: selecting
+                  ? PickBadge(no: pickedNo)
+                  : Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(color: C.rankBg, shape: BoxShape.circle),
+                      child: Text('$rank', style: Txt.badge),
+                    ),
             ),
             Expanded(
               child: Text(v.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.item),
