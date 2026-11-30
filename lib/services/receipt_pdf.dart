@@ -368,12 +368,24 @@ class ReceiptPdf {
       ]);
 
   // ---------- kuhifadhi / kushiriki
+
+  /// Jina la faili: "Risiti-HAMISI-SELEMANI-0009.pdf" — jina la mteja
+  /// liwe sehemu ya jina la PDF (herufi kubwa, nafasi ziwe alama ya kistari).
+  static String fileName(Receipt r) {
+    final n = r.customerName
+        .trim()
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return n.isEmpty ? 'Risiti-${r.number}.pdf' : 'Risiti-$n-${r.number}.pdf';
+  }
+
   static Future<File> save(Receipt r, {Shop? shop}) async {
     final doc = await build(r, shop: shop);
     Directory? dir;
     if (Platform.isAndroid) dir = await getExternalStorageDirectory();
     dir ??= await getApplicationDocumentsDirectory();
-    final f = File('${dir.path}/Risiti-${r.number}.pdf');
+    final f = File('${dir.path}/${fileName(r)}');
     await f.writeAsBytes(await doc.save(), flush: true);
     return f;
   }
@@ -382,8 +394,9 @@ class ReceiptPdf {
 
   static Future<void> share(Receipt r, {Shop? shop}) async {
     final f = await save(r, shop: shop);
+    final who = r.customerName.trim().isEmpty ? '' : ' — ${_titleCase(r.customerName)}';
     await Share.shareXFiles([XFile(f.path, mimeType: 'application/pdf')],
-        text: 'Risiti Na. ${r.number} — UMMU AYMAN OUTFITS');
+        text: 'Risiti Na. ${r.number}$who · UMMU AYMAN OUTFITS');
   }
 }
 
