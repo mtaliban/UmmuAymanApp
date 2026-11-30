@@ -30,6 +30,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  # Jaribio la cache (test/cache_test.dart) linahitaji kuweka folda ya muda.
+  path_provider_platform_interface: ^2.1.2
 
 flutter:
   uses-material-design: true

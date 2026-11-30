@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config.dart';
 import '../models/models.dart';
 import '../utils/format.dart';
-import 'cache.dart';
 import 'disk_cache.dart';
 import 'live.dart';
 import 'mock_api.dart';
@@ -122,9 +121,9 @@ class HttpApi extends Api {
     return _token;
   }
 
-  /// Maombi ya GET yanahifadhiwa kwa [ApiCache.ttl]; ombi la kuandika linafuta
-  /// kashe yote. Hivyo kurasa zinazorudi hazipakui data tena, na zinaonyesha
-  /// zilizopo hata bila mtandao.
+  /// Jibu la kila GET linahifadhiwa kwenye diski ([DiskCache]). Ombi la
+  /// kuandika linafuta kashe yote (data isiwe ya zamani), lakini kutoka
+  /// (logout) HAKUIFUTI — kurasa zilizofunguliwa zinaonekana papo hapo.
   final Map<String, Future<dynamic>> _inflight = {};
 
   /// Jibu la mwisho kutoka server — linatumika papo hapo bila kuandika tena.
@@ -176,13 +175,14 @@ class HttpApi extends Api {
         final hadOffline = Live.offline.value != null;
         _fresh[key] = (data: data, at: DateTime.now());
         Live.offline.value = null;
-        await DiskCache.write(key, jsonEncode(data));
-        if (hadOffline) Live.dataChanged(); // ukurasa ujipakishe data mpya
+        // Data ipya ikiwa imefika kimya kimya (cache ilionyeshwa kwanza),
+        // ukurasa ujipakishe upya — BILA mzunguko wa kupakia.
+        final changed = await DiskCache.write(key, jsonEncode(data));
+        if (hadOffline || changed) Live.dataChanged();
       } else {
         // Data ilibadilika — cache yote si sahihi tena.
         _fresh.clear();
         await DiskCache.clear();
-        await ApiCache.clear();
         Live.offline.value = null;
       }
       return data;
@@ -257,8 +257,11 @@ class HttpApi extends Api {
     await sp.setString('token', _token!);
   }
 
-  /// Kutoka: hakuna kusubiri server — mtumiaji anatoka papo hapo, na data
-  /// zote za duka (cache ya diski + kumbukumbu) zinafutwa.
+  /// Kutoka: hakuna kusubiri server — mtumiaji anatoka papo hapo.
+  ///
+  /// Cache ya diski HAIHIFUTWA: ukirudi kwa PIN, kurasa zilizofunguliwa awali
+  /// zinaonekana papo hapo (data ya mwisho) kisha sasisho linakuja kimya
+  /// kimya. Token pekee inaondolewa — bila PIN hakuna anayeweza kufikia data.
   @override
   Future<void> logout() async {
     final t = _token;
@@ -267,12 +270,10 @@ class HttpApi extends Api {
       _request('POST', Uri.parse('$kBaseUrl/auth/logout'), t, null).ignore();
     }
     _token = null;
-    await ApiCache.clear();
-    await DiskCache.clear();
+    _fresh.clear();
     try {
       final sp = await SharedPreferences.getInstance();
       await sp.remove('token');
-      await sp.remove(_homeCacheKey);
     } catch (_) {}
   }
 
@@ -533,7 +534,7 @@ class HttpApi extends Api {
     // Mauzo yameingia — cache yote inafutwa, kurasa zipakie upya.
     _fresh.clear();
     await DiskCache.clear();
-    await ApiCache.clear();
+    Live.dataChanged();
     return DailySheet.fromJson(_m(data));
   }
 

@@ -27,11 +27,23 @@ class DiskCache {
 
   static String _key(String path) => md5.convert(utf8.encode(path)).toString();
 
-  static Future<void> write(String path, String body) async {
+  /// Hifadhi jibu; inarudisha `true` ikiwa data iliyokuwa cached imebadilika
+  /// (data mpya imefika kimya kimya) — isipokuwa faili lilikuwa halipo.
+  static Future<bool> write(String path, String body) async {
     try {
       final f = File('${(await _d()).path}/${_key(path)}.json');
+      var changed = false;
+      if (await f.exists()) {
+        try {
+          final old = jsonDecode(await f.readAsString()) as Map;
+          changed = '${old['body']}' != body;
+        } catch (_) {}
+      }
       await f.writeAsString(jsonEncode({'at': DateTime.now().toIso8601String(), 'body': body}));
-    } catch (_) {}
+      return changed;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<CacheHit?> read(String path) async {

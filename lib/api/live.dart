@@ -16,8 +16,15 @@ class Live {
   /// Kurasa zinasikiliza: `Live.refresh.listen((_) => _load())`.
   static Stream<void> get refresh => _c.stream;
 
-  /// Data mpya imefika → kurasa zilizo hai zisasishwe.
+  static Timer? _t;
+
+  /// Data mpya imefika → kurasa zilizo hai zisasishwe mara moja.
+  /// Matukio mengi kwa sekunde moja (mf. prefetch ya kurasa 10) yanakusanywa
+  /// kuwa sasisho moja — kurasa hazipakuliwi mara kumi.
   static void dataChanged() {
-    if (!_c.isClosed) _c.add(null);
+    _t?.cancel();
+    _t = Timer(const Duration(milliseconds: 250), () {
+      if (!_c.isClosed) _c.add(null);
+    });
   }
 }
