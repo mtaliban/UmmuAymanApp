@@ -239,7 +239,31 @@ class ReceiptPdf {
         ]),
       ],
     ));
+
+    // ===== Ukurasa wa bango (picha halisi ya bango la duka) —
+    // Unakuja nyuma ya risiti: mteja anapopakua/ku-share PDF anapata risiti
+    // na bango lenye bidhaa, bei na namba za kuwasiliana.
+    final bango = await _bango();
+    if (bango != null) {
+      doc.addPage(pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(16),
+        build: (ctx) => pw.Center(child: pw.Image(bango, fit: pw.BoxFit.contain)),
+      ));
+    }
+
     return doc;
+  }
+
+  /// Picha ya bango iliyowekwa ndani ya app (`assets/brand/bango.jpg`).
+  /// Ikikosekana, PDF inaendelea bila ukurasa wa bango (haisimami).
+  static Future<pw.MemoryImage?> _bango() async {
+    try {
+      final b = await rootBundle.load('assets/brand/bango.jpg');
+      return pw.MemoryImage(b.buffer.asUint8List());
+    } catch (_) {
+      return null;
+    }
   }
 
   // ---------- jedwali
@@ -352,14 +376,19 @@ class ReceiptPdf {
   ) =>
       pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         pw.Container(
-          height: 40,
+          height: 46,
           alignment: pw.Alignment.bottomLeft,
           padding: const pw.EdgeInsets.only(left: 8, bottom: 2),
           child: name.isEmpty
               ? pw.SizedBox()
               : pw.Transform.rotate(
                   angle: 3 * math.pi / 180,
-                  child: pw.Text(name, style: pw.TextStyle(font: a.sig, fontSize: 30, color: ink)),
+                  // Jina refu linapunguzwa ili lisivuke mstari na kufunika
+                  // maneno “Sahihi ya mteja”.
+                  child: pw.FittedBox(
+                    fit: pw.BoxFit.scaleDown,
+                    child: pw.Text(name, style: pw.TextStyle(font: a.sig, fontSize: 30, color: ink)),
+                  ),
                 ),
         ),
         pw.Container(height: 1, color: PdfColor.fromHex('#9CA3AF')),
