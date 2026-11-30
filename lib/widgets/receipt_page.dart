@@ -213,15 +213,39 @@ class ReceiptPage extends StatelessWidget {
 
   // ---------- jedwali la safu 5
   Widget _table() {
-    Widget th(String t, {TextAlign al = TextAlign.right, int flex = 1}) => Expanded(
+    // Kichwa hakiKatwa: neno lote huonekana (hupunguzwa ukubwa kama linaingia
+    // kwa shida), na kipimo "(TSh)" huwa mstari wa pili mdogo.
+    Widget th(String t, {TextAlign al = TextAlign.right, int flex = 1, String? unit}) => Expanded(
           flex: flex,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-            child: Text(t,
-                maxLines: 1,
-                textAlign: al,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: .4)),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: al == TextAlign.left
+                  ? Alignment.centerLeft
+                  : al == TextAlign.center
+                      ? Alignment.center
+                      : Alignment.centerRight,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: al == TextAlign.left
+                    ? CrossAxisAlignment.start
+                    : al == TextAlign.center
+                        ? CrossAxisAlignment.center
+                        : CrossAxisAlignment.end,
+                children: [
+                  Text(t,
+                      maxLines: 1,
+                      style: const TextStyle(
+                          fontSize: 8.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: .2)),
+                  if (unit != null)
+                    Text(unit,
+                        maxLines: 1,
+                        style: const TextStyle(
+                            fontSize: 6.5, fontWeight: FontWeight.w700, color: Color(0xFFD8E9FB), letterSpacing: .2)),
+                ],
+              ),
+            ),
           ),
         );
 
@@ -245,13 +269,13 @@ class ReceiptPage extends StatelessWidget {
     return Column(children: [
       Container(
         color: _blue,
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: const EdgeInsets.symmetric(vertical: 7),
         child: Row(children: [
-          th('BIDHAA', al: TextAlign.left, flex: 100),
-          th('IDADI', al: TextAlign.center, flex: 24),
-          th('BEI (TSh)', flex: 40),
-          th('PUNGUZO', flex: 40),
-          th('KIASI (TSh)', flex: 44),
+          th('BIDHAA', al: TextAlign.left, flex: 96),
+          th('IDADI', al: TextAlign.center, flex: 26),
+          th('BEI', flex: 38, unit: '(TSh)'),
+          th('PUNGUZO', flex: 44),
+          th('KIASI', flex: 44, unit: '(TSh)'),
         ]),
       ),
       for (final (i, it) in r.items.indexed)
@@ -263,7 +287,7 @@ class ReceiptPage extends StatelessWidget {
           ),
           child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             Expanded(
-              flex: 100,
+              flex: 96,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -279,9 +303,9 @@ class ReceiptPage extends StatelessWidget {
                 ]),
               ),
             ),
-            cell('${it.qty}', al: TextAlign.center, flex: 24),
-            cell(money(it.price), flex: 40),
-            cell(it.discount > 0 ? '−${money(it.discountTotal)}' : '—', flex: 40),
+            cell('${it.qty}', al: TextAlign.center, flex: 26),
+            cell(money(it.price), flex: 38),
+            cell(it.discount > 0 ? '−${money(it.discountTotal)}' : '—', flex: 44),
             cell(money(it.amount), flex: 44, bold: true),
           ]),
         ),
