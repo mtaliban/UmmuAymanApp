@@ -276,7 +276,6 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
   Widget build(BuildContext context) {
     final t = _today;
     final rows = t?.rows ?? const <ReceiptRow>[];
-    final count = t?.count ?? rows.length;
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: pageBar(
@@ -306,10 +305,11 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
                     ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 120), children: [
                       const OfflineNote(),
                       SectionTitle(_day == dayOnly(DateTime.now()) ? 'Risiti za leo' : 'Risiti za ${dateShortDay(_day)}',
-                          trailing: '$count', padding: const EdgeInsets.fromLTRB(2, 14, 2, 8)),
-                      for (final r in rows)
+                          padding: const EdgeInsets.fromLTRB(2, 14, 2, 8)),
+                      for (final (i, r) in rows.indexed)
                         _RcCard(
                           row: r,
+                          no: i + 1,
                           highlight: r.id == _newId,
                           onTap: () async {
                             await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReceiptScreen(id: r.id)));
@@ -513,12 +513,16 @@ class _NoReceipts extends StatelessWidget {
       ]);
 }
 
-/// Kadi ya risiti: mteja · Na. 0006 · 09:14 · kiasi ›
+/// Kadi ya risiti: namba ya mstari · mteja · Na. 0006 · 09:14 · kiasi ›
 class _RcCard extends StatelessWidget {
   final ReceiptRow row;
+
+  /// Namba ya mpangilio kwenye orodha (1, 2, 3 …) — kila risiti inaanza
+  /// na namba yake kwenye kisanduku chake.
+  final int no;
   final bool highlight;
   final VoidCallback onTap;
-  const _RcCard({required this.row, this.highlight = false, required this.onTap});
+  const _RcCard({required this.row, required this.no, this.highlight = false, required this.onTap});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -528,8 +532,19 @@ class _RcCard extends StatelessWidget {
           radius: 12,
           color: highlight ? C.blue3 : null,
           border: highlight ? C.blue : C.cardLine,
-          padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
+          padding: const EdgeInsets.fromLTRB(12, 13, 12, 13),
           child: Row(children: [
+            Container(
+              width: 26,
+              height: 26,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: highlight ? Colors.white : C.blue2,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text('$no', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: C.blue, height: 1.1, fontFeatures: tabular)),
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(titleCase(row.customer), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
