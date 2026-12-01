@@ -71,24 +71,12 @@ class ReceiptPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               // ---------- kichwa
-              Row(children: [
-                const BrandMark(),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(shopName,
-                          maxLines: 1,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF111827))),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(shopPhone, style: const TextStyle(fontSize: 10.5, color: _grey2)),
-                    Text(shopEmail, style: const TextStyle(fontSize: 10.5, color: _grey2)),
-                  ]),
-                ),
-                const SizedBox(width: 10),
+              Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                // Nembo halisi ya duka (ile ya bango) — ina jina la duka ndani
+                // yake, hivyo jina halirudiwi kwa maandishi.
+                BrandMark(height: 44, semanticLabel: shopName),
+                const Spacer(),
+                const SizedBox(width: 12),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   const Text('RISITI',
                       style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: _blue, letterSpacing: 2)),
@@ -97,6 +85,11 @@ class ReceiptPage extends StatelessWidget {
                       style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: _grey2)),
                 ]),
               ]),
+              const SizedBox(height: 8),
+              Text('$shopPhone  ·  $shopEmail',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.5, color: _grey2)),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: SizedBox(height: 1, child: ColoredBox(color: _line)),

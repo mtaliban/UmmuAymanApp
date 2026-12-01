@@ -1069,28 +1069,23 @@ class ReceiptBody extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const BrandMark(height: 46),
+          // Nembo halisi ya duka (ile ya bango), kando ya jina lake.
+          BrandMark(height: 40, semanticLabel: shopName),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(shopName,
-                    maxLines: 1,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.blue)),
-              ),
-              if (contact.isNotEmpty) ...[
-                const SizedBox(height: 3),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(contact, maxLines: 1, style: sub),
-                ),
-              ],
-            ]),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(shopName,
+                  maxLines: 1,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.blue)),
+            ),
           ),
         ]),
+        if (contact.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(contact, maxLines: 1, overflow: TextOverflow.ellipsis, style: sub),
+        ],
           const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: DottedLine()),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
