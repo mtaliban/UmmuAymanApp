@@ -44,6 +44,11 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
   bool _open = false;
   String? _error;
 
+  /// Risiti iliyoundwa sasa hivi — inaonekana kwenye orodha PAPO HALO (kabla
+  /// ya jibu la server), kisha jibu la server linaichukua nafasi yake.
+  ReceiptRow? _pending;
+  String? _pendingId;
+
   // Kufuta kwenye orodha: sukuma kadi → risiti moja, au gandamiza →
   // chagua (namba kwenye kila kadi) kisha "Futa n" kwa zote zilizochaguliwa.
   bool _selecting = false, _deletingMany = false;
@@ -130,6 +135,7 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
     setState(() {
       _day = dayOnly(DateTime.parse(p));
       _loading = true;
+      _pending = null; // kadi ya sasa ni ya siku hii, si ya siku nyingine
     });
     await _load();
   }
@@ -143,6 +149,11 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
         _loading = false;
         _loadError = null;
         _gone.clear();
+        // Risiti iliyoundwa imefika kwenye orodha halisi — kadi ya muda inatoka.
+        if (_pendingId != null && t.rows.any((r) => r.id == _pendingId)) {
+          _pending = null;
+          _pendingId = null;
+        }
       });
     } catch (e) {
       if (mounted) {
@@ -308,30 +319,63 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
     _keepAbove();
   }
 
-  /// X: funga dirisha PAPO HAPO — hakuna loading. Kama kuna bidhaa, risiti
-  /// inahifadhiwa kwa nyuma (C1); ikishindwa, kosa linaonekana kwenye dirisha
-  /// dogo badala ya kuacha dirisha wazi lenye spinner.
+  /// X: funga dirisha PAPO HAPO — hakuna loading. Kama kuna bidhaa, kadi ya
+  /// risiti inaonekana kwenye orodha mara moja (bila kusubiri mtandao), risiti
+  /// inahifadhiwa kwa nyuma (C1), na jibu la server linaichukua nafasi yake.
+  /// Ikishindwa, kadi inatolewa na kosa linaonekana kwenye dirisha dogo.
   Future<void> _closeWindow() async {
     final items = List<ReceiptItem>.of(_items);
     final name = _name.text.trim();
     final phone = _phone.text.trim();
     final loc = _loc.text.trim();
+    final no = _nextNo;
+    final paid = items.fold<int>(0, (a, i) => a + i.amount);
     _reset(); // dirisha linafunga mara moja
     if (items.isEmpty) return;
+
+    // Kadi ya muda: inaonekana papo hapo ili orodha isikae tupu ikisubiri
+    // jibu la server. Jumla ni ya kuonyesha tu — server ndiye anayerudisha
+    // risiti kamili na kadi inabadilishwa na yake.
+    final tmp = ReceiptRow(
+      id: 'mpya-${DateTime.now().microsecondsSinceEpoch}',
+      number: no,
+      customer: name.isEmpty ? 'Mteja' : name,
+      time: hhmm(DateTime.now()),
+      paid: paid,
+    );
+    setState(() {
+      _day = dayOnly(DateTime.now());
+      _pending = tmp;
+      _newId = tmp.id;
+    });
+
     try {
       final r = await Api.i.createReceipt(name: name, phone: phone, location: loc, items: items);
       if (!mounted) return;
       setState(() {
+        _pending = ReceiptRow(
+          id: r.id,
+          number: r.number,
+          customer: r.customerName.isEmpty ? 'Mteja' : r.customerName,
+          time: hhmm(r.createdAt),
+          paid: r.paid,
+        );
+        _pendingId = r.id;
         _newId = r.id;
-        _day = dayOnly(DateTime.now());
       });
-      await _load();
+      await _load(); // next_number na hesabu mpya — kwa nyuma, bila mzunguko
       HomeBus.refresh();
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted) setState(() => _newId = null);
       });
     } catch (e) {
-      if (mounted) showErrorDialog(context, 'Risiti haikuhifadhiwa.\n\n$e');
+      if (!mounted) return;
+      setState(() {
+        _pending = null;
+        _pendingId = null;
+        _newId = null;
+      });
+      showErrorDialog(context, 'Risiti haikuhifadhiwa.\n\n$e');
     }
   }
 
@@ -365,7 +409,12 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
   @override
   Widget build(BuildContext context) {
     final t = _today;
-    final rows = (t?.rows ?? const <ReceiptRow>[]).where((r) => !_gone.contains(r.id)).toList();
+    // Kadi ya risiti iliyoundwa sasa hivi iko mbele, hata kabla ya kupakia
+    // upya orodha (isirudi mara mbili risiti halisi ikiisha kufika).
+    final rows = [
+      if (_pending != null) _pending!,
+      ...?t?.rows.where((r) => r.id != _pending?.id),
+    ].where((r) => !_gone.contains(r.id)).toList();
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: pageBar(
