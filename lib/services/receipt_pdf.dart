@@ -78,7 +78,8 @@ class ReceiptPdf {
         pw.TextStyle(font: font ?? a.reg, fontSize: size, color: color ?? text, letterSpacing: spacing);
     pw.Widget label(String t) => pw.Text(t, style: st(8.5, font: a.bold, color: grey, spacing: 1));
 
-    // Nembo halisi ya duka (iliyokatwa kutoka bango la duka), si mchoro.
+    // Nembo halisi ya duka (bango kamili la duka: taji, jina, ukanda na mfuko),
+    // si mchoro.
     final logoBytes = await rootBundle.load('assets/brand/logo_duka.jpg');
     final logo = pw.MemoryImage(logoBytes.buffer.asUint8List());
 
@@ -270,12 +271,18 @@ class ReceiptPdf {
             ),
             verticalAlignment: pw.TableCellVerticalAlignment.middle,
             children: [
+              // Namba ya mstari (1, 2, ...) mbele ya bidhaa.
               pw.Padding(
                 padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Text(it.name, style: st(10.8, font: a.bold)),
-                  if (it.category.isNotEmpty)
-                    pw.Text(it.category, style: st(9, color: PdfColor.fromHex('#4B5563'))),
+                child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.SizedBox(width: 16, child: pw.Text('${i + 1}.', style: st(10.2, font: a.bold, color: grey))),
+                  pw.Expanded(
+                    child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                      pw.Text(it.name, style: st(10.8, font: a.bold)),
+                      if (it.category.isNotEmpty)
+                        pw.Text(it.category, style: st(9, color: PdfColor.fromHex('#4B5563'))),
+                    ]),
+                  ),
                 ]),
               ),
               c('${it.qty}', al: pw.TextAlign.center),

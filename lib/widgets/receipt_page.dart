@@ -74,8 +74,14 @@ class ReceiptPage extends StatelessWidget {
               Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
                 // Nembo halisi ya duka (ile ya bango) — ina jina la duka ndani
                 // yake, hivyo jina halirudiwi kwa maandishi.
-                BrandMark(height: 44, semanticLabel: shopName),
-                const Spacer(),
+                // Nembo inapungua kwa upole kama nafasi ni ndogo (simu nyembamba),
+                // badala ya kusukuma "RISITI" nje ya ukurasa.
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: BrandMark(height: 44, semanticLabel: shopName),
+                  ),
+                ),
                 const SizedBox(width: 12),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   const Text('RISITI',
@@ -284,16 +290,27 @@ class ReceiptPage extends StatelessWidget {
               flex: 96,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 5),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(it.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 10.8, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
-                  if (it.category.isNotEmpty)
-                    Text(it.category,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 9, color: _sub)),
+                // Namba ya mstari (1, 2, ...) mbele ya bidhaa.
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(
+                    width: 16,
+                    child: Text('${i + 1}.',
+                        style: const TextStyle(fontSize: 10.3, fontWeight: FontWeight.w700, color: _grey)),
+                  ),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(it.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 10.8, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
+                      if (it.category.isNotEmpty)
+                        Text(it.category,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 9, color: _sub)),
+                    ]),
+                  ),
                 ]),
               ),
             ),
