@@ -854,6 +854,35 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     }
   }
 
+  /// WhatsApp — `wa.me` inabeba maandishi pekee, kwa hiyo tunatoa chaguo:
+  /// tuma PDF kama FAILI (dirisha la kushiriki la simu) au ujumbe wa maandishi.
+  Future<void> _wa() async {
+    final r = _r;
+    if (r == null || _busy) return;
+    final shop = _shop ?? r.shop ?? Shop(name: 'UMMU AYMAN OUTFITS', phone: '', email: '');
+    final choice = await showCenterDialog<String>(
+      context,
+      builder: (_) => _WhatsAppDialog(
+        number: r.number,
+        customer: titleCase(r.customerName.isEmpty ? 'Mteja' : r.customerName),
+        phone: phoneFmt(r.customerPhone),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      if (choice == 'text') {
+        await openReceiptWhatsApp(r, shop);
+      } else {
+        await shareReceiptPdf(r, shop);
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   // Rangi za menyu (zile zile za menyu ya ⋮ ya Nyumbani).
   static const _blueSoft = Color(0xFFE0F2FE);
   static const _redSoft = Color(0xFFFEE2E2);
@@ -1031,7 +1060,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
             const SizedBox(width: 10),
             _IconAction(AppIcons.share2, onTap: r == null ? null : () => _pdf(share: true)),
             const SizedBox(width: 10),
-            _IconAction(AppIcons.whatsapp, whatsapp: true, onTap: r == null ? null : () => openReceiptWhatsApp(r, _shop)),
+            _IconAction(AppIcons.whatsapp, whatsapp: true, busy: _busy, onTap: r == null ? null : _wa),
           ]),
         ),
         const AppNav(index: 4),
@@ -1197,6 +1226,37 @@ class _IconAction extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Chaguo la kutuma risiti kwa WhatsApp.
+/// `wa.me` haipokei faili — PDF inatumwa kwa dirisha la kushiriki la simu
+/// (chagua WhatsApp, kisha mteja); ujumbe wa maandishi unabaki kama ulivyo.
+class _WhatsAppDialog extends StatelessWidget {
+  final String number, customer, phone;
+  const _WhatsAppDialog({required this.number, required this.customer, required this.phone});
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            DialogHeader('Tuma WhatsApp',
+                over: 'Risiti Na. $number', sub: phone.isEmpty ? customer : '$customer · $phone'),
+            const SizedBox(height: 10),
+            const Text('PDF inakwenda kama FAILI (WhatsApp inaonyesha "PDF"). Maandishi ni ujumbe wa kawaida tu.',
+                style: TextStyle(fontSize: 12.5, color: C.muted, height: 1.35)),
+            const SizedBox(height: 14),
+            Row(children: [
+              SmallButton('Ghairi', color: C.muted, onTap: () => Navigator.of(context).pop()),
+              const Spacer(),
+              SmallButton('Maandishi', onTap: () => Navigator.of(context).pop('text')),
+              const SizedBox(width: 8),
+              SmallButton('Tuma PDF', filled: true, height: 34, onTap: () => Navigator.of(context).pop('pdf')),
+            ]),
+          ]),
+        ),
+      );
 }
 
 // ======================================================================= T10 — historia
