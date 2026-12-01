@@ -32,9 +32,10 @@ import 'receipts_screen.dart';
 ///
 /// API: S1 GET /daily/{date} · S0 GET /products/search-list · S2 POST lines ·
 /// S3 PATCH lines/{id} · S4 POST expenses · S5 PATCH expenses/{id} ·
-/// S6 close (Hifadhi) · S7 reopen (Hariri) · S3b/S5b kufuta mstari/gharama.
-/// Kila jibu linachorwa moja kwa moja. Hakuna "nje ya stock", hakuna ukaguzi
-/// wa idadi dhidi ya zipo.
+/// S7 reopen (siku ya zamani iliyohifadhiwa) · S3b/S5b kufuta mstari/gharama.
+/// Kila bidhaa/gharama inaandikwa server mara moja inapoongezwa — hakuna
+/// kitufe cha Hifadhi. Kila jibu linachorwa moja kwa moja. Hakuna "nje ya
+/// stock", hakuna ukaguzi wa idadi dhidi ya zipo.
 class SalesScreen extends StatefulWidget {
   final String? date; // null = leo · "YYYY-MM-DD" = siku ya Historia
   const SalesScreen({super.key, this.date});
@@ -834,9 +835,8 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     }
   }
 
-  Future<void> _closeDay() => _run(() => Api.i.closeDay(_day));
-
-  /// Siku iliyohifadhiwa inafunguliwa yenyewe kabla ya kurekebisha kuongeza (S7).
+  /// Siku ya zamani iliyohifadhiwa inafunguliwa yenyewe kabla ya kurekebisha
+  /// kuongeza (S7).
   Future<void> _ensureOpen() async {
     if (!_saved) return;
     try {
@@ -1159,8 +1159,9 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
           _IconBtn(icon: Icons.add_rounded, filled: true, onTap: _busy ? null : _plus),
         ]),
       ),
-      // Vitendo (Pakua · Shiriki · Hifadhi) viko CHINI kabisa kwenye upau wao —
-      // havielei juu ya maandishi ya "Hesabu ya leo".
+      // Vitendo (Pakua · Shiriki) viko CHINI kabisa kwenye upau wao — havielei
+      // juu ya maandishi ya "Hesabu ya leo". Hakuna kitufe cha Hifadhi: kila
+      // bidhaa/gharama inaandikwa tayari ilipoongezwa.
       bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
         if (_selecting)
           _selectBar()
@@ -1250,7 +1251,8 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
   }
 
   /// Upau wa vitendo — umekaa CHINI (hauelei juu ya maandishi).
-  /// Siku ya historia: Pakua na Shiriki tu (hakuna Hifadhi).
+  /// Pakua na Shiriki tu: hakuna Hifadhi kwa sababu mauzo yote yanahifadhiwa
+  /// papo hapo yanapoingizwa.
   Widget _actionBar() => Container(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
         decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: C.line))),
@@ -1258,10 +1260,6 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
           _IconBtn(svg: AppIcons.download, size: 40, onTap: _pdfBusy ? null : () => _pdf(downloadDayPdf)),
           const SizedBox(width: 8),
           _IconBtn(svg: AppIcons.share2, size: 40, onTap: _pdfBusy ? null : () => _pdf(shareDayPdf)),
-          if (_isToday && !_saved) ...[
-            const SizedBox(width: 8),
-            _IconBtn(svg: AppIcons.save, size: 40, filled: true, onTap: _busy ? null : _closeDay),
-          ],
         ]),
       );
 
