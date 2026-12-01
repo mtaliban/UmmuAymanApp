@@ -1166,6 +1166,8 @@ async def add_receipt_item(receipt_id: str, body: ReceiptItemAdd, shop=Depends(c
         err(422, "Jaza bei")
     if disc < 0 or disc > price:
         err(422, "Punguzo ni kubwa kuliko bei")
+    if body.buying is not None and int(body.buying) < 0:
+        err(422, "Jaza buying")
 
     v = None
     if body.variant_id:
