@@ -751,10 +751,13 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
 
     // M05 / M07 Bidhaa -> S2 (bila mtandao: foleni)
     final qty = parseMoney(_qty.text), price = parseMoney(_price.text), buy = parseMoney(_buy.text);
-    final vid = _sel?.id;
-    final changedBuy = _sel == null || buy != _sel!.buying;
-    final name = _sel?.name ?? _q.text.trim();
-    final buying = changedBuy ? buy : (_sel?.buying ?? buy);
+    final picked = _sel;
+    // Bidhaa ya stock yenye idadi 0 (mf. iliyohifadhiwa kutoka Mauzo) haizuii
+    // mauzo: mstari huandikwa kwa jina + bei tu, kama bidhaa ya mkono.
+    final vid = (picked != null && picked.qty > 0) ? picked.id : null;
+    final changedBuy = vid == null || buy != picked!.buying;
+    final name = picked?.name ?? _q.text.trim();
+    final buying = changedBuy ? buy : picked.buying;
     // Kadi inaonekana PAPO HAPO; fomu inabaki tayari kwa bidhaa inayofuata.
     final tmp = SaleLine(
       id: _tmpId(),
@@ -802,9 +805,32 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
     });
     _keepAbove();
     if (r.ok) {
+      // Bidhaa iliyoandikwa kwa mkono: iingizwe kwenye stock (jina + selling +
+      // buying) ili ijayo itokee kwenye orodha badala ya kuandikwa tena.
+      if (picked == null) await _rememberProduct(name: name, buying: buying, selling: price);
       Api.i.searchList().then((v) {
         if (mounted) setState(() => _stock = v);
       }).catchError((_) {});
+    }
+  }
+
+  /// Bidhaa iliyoandikwa kwa mkono kwenye Mauzo inaingizwa kwenye stock
+  /// (jina + selling + buying) ili mara ijayo ichaguliwe kwenye orodha badala
+  /// ya kuandikwa tena. Idadi huwekwa 0 — idadi halisi huongezwa kwenye Stock.
+  Future<void> _rememberProduct({required String name, required int buying, required int selling}) async {
+    final nm = name.trim();
+    if (nm.isEmpty || selling <= 0) return;
+    if (_stock.any((v) => v.name.trim().toLowerCase() == nm.toLowerCase())) return;
+    try {
+      await Api.i.createProduct(
+        name: nm,
+        hasTypes: false,
+        qty: 0,
+        buying: buying < 0 ? 0 : buying,
+        selling: selling,
+      );
+    } catch (_) {
+      // Stock ni nyongeza — ombi la mauzo limeshafanikiwa, usimzuie mtu.
     }
   }
 
