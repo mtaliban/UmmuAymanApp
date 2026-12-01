@@ -1505,9 +1505,15 @@ class _ItemsEditorState extends State<_ItemsEditor> {
             .pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const PinScreen()), (_) => false);
         return;
       }
+      // 404/405 ya kawaida ya router (route haipo) ndiyo inaonyeshwa kama
+      // [missing]; 404 yenye ujumbe halisi ("Risiti haipo", "Bidhaa haipo")
+      // inaonyeshwa kama ilivyo.
+      final routeHaina = e.message.trim() == 'Not Found' ||
+          e.message.trim() == 'Method Not Allowed' ||
+          e.message.startsWith('Kuna tatizo (');
       setState(() {
         _r = before;
-        _err = (missing != null && (e.status == 404 || e.status == 405)) ? missing : e.message;
+        _err = (missing != null && routeHaina && (e.status == 404 || e.status == 405)) ? missing : e.message;
       });
       widget.onChanged?.call(before);
     } catch (e) {

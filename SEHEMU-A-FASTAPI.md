@@ -1118,8 +1118,14 @@ docker logs -f ummu-api 2>&1 | grep -E "POLEPOLE|ERROR|Traceback"
 
 App (kitufe “Ongeza bidhaa” kwenye dirisha la **Hariri bidhaa**) sasa inaita
 `POST /receipts/{id}/items` — risiti ni ile ile, namba haibadiliki. Kama route
-hii haipo, app inapata `405 Method Not Allowed` na kuandika
+hii haipo, seva inarudisha `404 Not Found` na app inaandika
 “Seva haijawezesha kuongeza bidhaa kwenye risiti bado”.
+
+Mkataba (umehakikiwa): mwili ni `variant_id` (au `null`), `name`, `qty`,
+`price`, `discount` (kwa **kila kipande**, si jumla ya mstari), `buying` (hiari);
+jibu ni risiti KAMILI kama `GET /receipts/{id}` — app inaichukua yote, haiihesabu
+jumla yenyewe. 404 yenye `detail` halisi (“Risiti haipo”, “Bidhaa haipo”)
+inaonyeshwa kama ilivyo; 404/405 ya router tu ndiyo inakuwa ujumbe wa “bado”.
 
 Bandika hii kwenye `app/routers/receipts.py` (kando ya `edit_receipt_item`):
 
