@@ -74,6 +74,10 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
   bool _selecting = false, _deletingMany = false;
   final Set<String> _picked = {};
 
+  // ---- maendeleo ya kufuta: ngapi zimekwisha, ngapi zote, kinachofutwa sasa
+  int _delTotal = 0, _delDone = 0;
+  String? _delItem;
+
   // ---- uandishi wa papo hapo: kadi inaonekana kabla server hajajibu
   final List<SaleLine> _tmpLines = [];
   final List<Expense> _tmpExps = [];
@@ -1023,11 +1027,30 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       message: 'Zitafutwa moja baada ya nyingine; stock ya bidhaa zilizochaguliwa inarudi.',
     );
     if (!ok || !mounted) return;
-    setState(() => _deletingMany = true);
+    // Majina kwa maandishi ya maendeleo ("inafuta nini sasa").
+    final names = <String, String>{};
+    final sheet = _sheet;
+    for (final l in sheet?.lines ?? const <SaleLine>[]) {
+      names[l.id] = l.name;
+    }
+    for (final l in sheet?.receiptLines ?? const <SaleLine>[]) {
+      names[l.id] = l.name;
+    }
+    for (final e in sheet?.expenses ?? const <Expense>[]) {
+      names['e:${e.id}'] = e.name;
+    }
+    setState(() {
+      _deletingMany = true;
+      _delTotal = ids.length;
+      _delDone = 0;
+      _delItem = null;
+    });
     try {
       if (_saved) await Api.i.reopenDay(_day); // siku iliyohifadhiwa ifunguliwe
       for (final id in ids) {
         if (!mounted) return;
+        setState(() => _delItem = names[id]);
+        DailySheet? fresh;
         if (id.startsWith('e:')) {
           await Api.i.deleteExpense(_day, id.substring(2));
         } else {
@@ -1035,11 +1058,18 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
           if (rc != null) {
             await _removeReceiptLine(rc);
           } else {
-            final d = await Api.i.deleteLine(_day, id);
-            if (mounted) setState(() => _applyServer(d));
+            fresh = await Api.i.deleteLine(_day, id);
           }
         }
-        if (mounted) setState(() => _picked.remove(id));
+        if (!mounted) return;
+        // Kilichofutwa kinatoweka PAPO HAPO kwenye orodha, kisha kinachofuata;
+        // mstari wa maendeleo unapanda hadi 100%.
+        setState(() {
+          if (fresh != null) _applyServer(fresh);
+          hidden.add(id.startsWith('e:') ? id.substring(2) : id);
+          _picked.remove(id);
+          _delDone++;
+        });
       }
       HomeBus.refresh();
     } on ApiException catch (e) {
@@ -1053,12 +1083,19 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       if (mounted) showErrorDialog(context, 'Hakuna mtandao — jaribu tena');
     } finally {
       if (mounted) {
-        setState(() {
-          _deletingMany = false;
-          _selecting = false;
-          _picked.clear();
-        });
-        _load();
+        // Mstari ubaki hadi 100% mpaka orodha mpya ifike — kisha unatoweka.
+        await _load();
+        if (mounted) {
+          setState(() {
+            _deletingMany = false;
+            _selecting = false;
+            _picked.clear();
+            _delTotal = 0;
+            _delDone = 0;
+            _delItem = null;
+            if (_loadError == null) hidden.clear(); // orodha mpya imefika
+          });
+        }
       }
     }
   }
@@ -1163,9 +1200,11 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       // juu ya maandishi ya "Hesabu ya leo". Hakuna kitufe cha Hifadhi: kila
       // bidhaa/gharama inaandikwa tayari ilipoongezwa.
       bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (_selecting)
+        if (_deletingMany)
+          DeleteProgressBar(done: _delDone, total: _delTotal, item: _delItem)
+        else if (_selecting)
           _selectBar()
-        else if (!_open && (_hasLines || _hasExp) && !_deletingMany)
+        else if (!_open && (_hasLines || _hasExp))
           _actionBar(),
         if (widget.date != null) const AppNav(index: 1),
       ]),
@@ -1279,7 +1318,6 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
           SmallButton(
             'Futa',
             color: C.red,
-            busy: _deletingMany,
             icon: const AppIcon(AppIcons.trash, size: 15, color: C.red),
             onTap: _picked.isEmpty || _deletingMany ? null : _deletePicked,
           ),

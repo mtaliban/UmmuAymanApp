@@ -404,6 +404,86 @@ class SmallButton extends StatelessWidget {
       );
 }
 
+/// MAENDELEO YA KUFUTA — mstari unaojazwa kwa mwendo laini + asilimia
+/// inayohesabiwa. Hubadilisha vidoti vitatu: mtu anaona kila kitu kinatoweka
+/// kimoja baada ya kingine na asilimia inapanda hadi 100%.
+class DeleteProgressBar extends StatelessWidget {
+  final int done, total;
+  final String? item; // jina la kinachofutwa sasa
+  const DeleteProgressBar({super.key, required this.done, required this.total, this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final frac = total <= 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 11),
+      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: C.line))),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(color: C.redSoft, shape: BoxShape.circle),
+            child: const AppIcon(AppIcons.trash, size: 13, color: C.red),
+          ),
+          const SizedBox(width: 8),
+          const Text('Inafuta', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: C.ink)),
+          const SizedBox(width: 6),
+          Text('$done / $total',
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: C.muted, fontFeatures: tabular)),
+          const Spacer(),
+          // Asilimia inahesabiwa 0 → 100 kwa mwendo mmoja mwepesi.
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: frac * 100),
+            duration: const Duration(milliseconds: 420),
+            curve: Curves.easeOutCubic,
+            builder: (_, v, __) => Text('${v.round()}%',
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w800, color: C.red, fontFeatures: tabular)),
+          ),
+        ]),
+        const SizedBox(height: 9),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: SizedBox(
+            height: 8,
+            width: double.infinity,
+            child: LayoutBuilder(
+              builder: (_, cons) => Stack(children: [
+                Container(color: C.softLine),
+                TweenAnimationBuilder<double>(
+                  tween: Tween<double>(end: frac),
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, v, __) => Container(
+                    width: cons.maxWidth * v,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(colors: [C.red, Color(0xFFFB7185)]),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+        if (item != null && item!.isNotEmpty) ...[
+          const SizedBox(height: 7),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            child: Text(item!,
+                key: ValueKey(item),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5, color: C.muted)),
+          ),
+        ],
+      ]),
+    );
+  }
+}
+
 /// Kitufe cha juu kulia chenye MAANDISHI ("+ Bidhaa", "+ Aina", "+ Risiti"):
 /// mpaka wa accent 1.5px, radius 10, urefu 40, padding 0 14, 16/w700.
 class HeaderButton extends StatelessWidget {
