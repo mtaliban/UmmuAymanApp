@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show MethodChannel, rootBundle;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
@@ -24,6 +24,10 @@ String _titleCase(String s) => s
     .join(' ');
 
 class ReceiptPdf {
+  /// Njia ya kuzungumza na Android (MainActivity): kutuma PDF moja kwa moja
+  /// kwenye WhatsApp, bila dirisha la kushiriki la simu.
+  static const _waChannel = MethodChannel('ummu_ayman/share');
+
   // ---------- rangi
   static final blue = PdfColor.fromHex('#2F7FD8');
   static final blueSoft = PdfColor.fromHex('#EEF5FD');
@@ -81,7 +85,10 @@ class ReceiptPdf {
     // Nembo halisi ya duka (bango kamili la duka: taji, jina, ukanda na mfuko),
     // si mchoro.
     final logoBytes = await rootBundle.load('assets/brand/logo_duka.jpg');
-    final logo = pw.MemoryImage(logoBytes.buffer.asUint8List());
+    final logo = pw.MemoryImage(logoBytes.buffer.asUint8List(logoBytes.offsetInBytes, logoBytes.lengthInBytes));
+    // Bango kamili la duka (picha ya tangazo) — chini ya risiti.
+    final bangoBytes = await rootBundle.load('assets/brand/bango.jpg');
+    final bango = pw.MemoryImage(bangoBytes.buffer.asUint8List(bangoBytes.offsetInBytes, bangoBytes.lengthInBytes));
 
     final doc = pw.Document(theme: pw.ThemeData.withFont(base: a.reg, bold: a.bold));
     doc.addPage(pw.MultiPage(
@@ -226,10 +233,19 @@ class ReceiptPdf {
             ),
           ),
         ]),
+        pw.SizedBox(height: 24),
+        // ===== Bango la duka: picha kamili ya tangazo (Bei Bora · Delivery
+        // Mikoa Yote · namba ya WhatsApp) — mteja aione kwenye risiti.
+        pw.Center(
+          child: pw.Container(
+            width: 190,
+            child: pw.Image(bango, fit: pw.BoxFit.contain),
+          ),
+        ),
       ],
     ));
 
-    // Risiti ni ukurasa mmoja tu — hakuna ukurasa wa picha/bango nyuma yake.
+    // Bango la duka liko CHINI ya ukurasa huu; hakuna ukurasa wa pili.
     return doc;
   }
 
@@ -400,6 +416,21 @@ class ReceiptPdf {
     await Share.shareXFiles([XFile(f.path, mimeType: 'application/pdf')],
         text: 'Risiti Na. ${r.number}$who · UMMU AYMAN OUTFITS');
   }
+
+  /// Tuma PDF moja kwa moja kwenye WhatsApp ya mteja (faili, si maandishi).
+  /// Inarudi `false` ikiwa WhatsApp haipo kwenye simu (au si Android) —
+  /// wakati huo UI inafungua dirisha la kushiriki la simu badala yake.
+  static Future<bool> shareToWhatsApp(Receipt r, {Shop? shop}) async {
+    if (!Platform.isAndroid) return false;
+    final f = await save(r, shop: shop);
+    final who = r.customerName.trim().isEmpty ? '' : ' — ${_titleCase(r.customerName)}';
+    final ok = await _waChannel.invokeMethod<bool>('whatsappPdf', {
+      'path': f.path,
+      'phone': waPhone(r.customerPhone),
+      'text': 'Risiti Na. ${r.number}$who · UMMU AYMAN OUTFITS',
+    });
+    return ok ?? false;
+  }
 }
 
 /// Pakua PDF ya risiti -> inahifadhiwa kisha inafunguka.
@@ -407,3 +438,7 @@ Future<void> downloadReceiptPdf(Receipt r, Shop shop) => ReceiptPdf.download(r, 
 
 /// Shiriki PDF ya risiti (WhatsApp, Facebook, Gmail...).
 Future<void> shareReceiptPdf(Receipt r, Shop shop) => ReceiptPdf.share(r, shop: shop);
+
+/// Tuma PDF ya risiti moja kwa moja kwenye WhatsApp (bila kuchagua app).
+/// `false` = WhatsApp haipo; tumia [shareReceiptPdf] badala yake.
+Future<bool> sendReceiptPdfToWhatsApp(Receipt r, Shop shop) => ReceiptPdf.shareToWhatsApp(r, shop: shop);

@@ -197,7 +197,11 @@ class ReceiptPage extends StatelessWidget {
                 const SizedBox(width: 26),
                 Expanded(child: _signature(r.customerName.trim().isEmpty ? '' : custName, 'Sahihi ya mteja')),
               ]),
-              const SizedBox(height: 26),
+              const SizedBox(height: 22),
+
+              // ---------- bango la duka (picha kamili ya tangazo)
+              Image.asset('assets/brand/bango.jpg', height: 250, fit: BoxFit.contain),
+              const SizedBox(height: 18),
             ]),
           ),
           const Center(

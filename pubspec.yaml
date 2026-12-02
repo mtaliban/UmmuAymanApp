@@ -59,3 +59,8 @@ flutter:
       fonts:
         - asset: assets/fonts/Montserrat-Variable.ttf
           weight: 500
+
+# image_picker_android 0.8.12+21 hutumia compileSdk 34, wakati
+# flutter_plugin_android_lifecycle 2.0.26 inahitaji 35+ → build hunakiliwa.
+dependency_overrides:
+  flutter_plugin_android_lifecycle: 2.0.24

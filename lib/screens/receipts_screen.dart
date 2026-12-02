@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api.dart';
 import '../api/live.dart';
@@ -903,26 +902,16 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     }
   }
 
-  /// WhatsApp — `wa.me` inabeba maandishi pekee, kwa hiyo tunatoa chaguo:
-  /// tuma PDF kama FAILI (dirisha la kushiriki la simu) au ujumbe wa maandishi.
+  /// WhatsApp — gusa kitufe kimoja: PDF inakwenda moja kwa moja kwenye
+  /// WhatsApp ya mteja kama FAILI (hakuna dirisha la chaguo kati).
+  /// WhatsApp isipokuwepo kwenye simu, dirisha la kushiriki linafunguka.
   Future<void> _wa() async {
     final r = _r;
     if (r == null || _busy) return;
     final shop = _shop ?? r.shop ?? Shop(name: 'UMMU AYMAN OUTFITS', phone: '', email: '');
-    final choice = await showCenterDialog<String>(
-      context,
-      builder: (_) => _WhatsAppDialog(
-        number: r.number,
-        customer: titleCase(r.customerName.isEmpty ? 'Mteja' : r.customerName),
-        phone: phoneFmt(r.customerPhone),
-      ),
-    );
-    if (choice == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      if (choice == 'text') {
-        await openReceiptWhatsApp(r, shop);
-      } else {
+      if (!await sendReceiptPdfToWhatsApp(r, shop)) {
         await shareReceiptPdf(r, shop);
       }
     } catch (e) {
@@ -1277,37 +1266,6 @@ class _IconAction extends StatelessWidget {
   }
 }
 
-/// Chaguo la kutuma risiti kwa WhatsApp.
-/// `wa.me` haipokei faili — PDF inatumwa kwa dirisha la kushiriki la simu
-/// (chagua WhatsApp, kisha mteja); ujumbe wa maandishi unabaki kama ulivyo.
-class _WhatsAppDialog extends StatelessWidget {
-  final String number, customer, phone;
-  const _WhatsAppDialog({required this.number, required this.customer, required this.phone});
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            DialogHeader('Tuma WhatsApp',
-                over: 'Risiti Na. $number', sub: phone.isEmpty ? customer : '$customer · $phone'),
-            const SizedBox(height: 10),
-            const Text('PDF inakwenda kama FAILI (WhatsApp inaonyesha "PDF"). Maandishi ni ujumbe wa kawaida tu.',
-                style: TextStyle(fontSize: 12.5, color: C.muted, height: 1.35)),
-            const SizedBox(height: 14),
-            Row(children: [
-              SmallButton('Ghairi', color: C.muted, onTap: () => Navigator.of(context).pop()),
-              const Spacer(),
-              SmallButton('Maandishi', onTap: () => Navigator.of(context).pop('text')),
-              const SizedBox(width: 8),
-              SmallButton('Tuma PDF', filled: true, height: 34, onTap: () => Navigator.of(context).pop('pdf')),
-            ]),
-          ]),
-        ),
-      );
-}
-
 // ======================================================================= T10 — historia
 
 class ReceiptHistoryScreen extends StatefulWidget {
@@ -1556,13 +1514,6 @@ String _waText(Receipt r, Shop? shop) {
     ..writeln('*IMELIPWA: ${money(r.paid)}*')
     ..write('Asante kwa kununua nasi');
   return b.toString();
-}
-
-/// Simu ya mteja 0712… -> 255712…; bila simu -> wa.me/?text=
-Future<void> openReceiptWhatsApp(Receipt r, Shop? shop) async {
-  final intl = waPhone(r.customerPhone);
-  final url = intl.isEmpty ? 'https://wa.me/?text=' : 'https://wa.me/$intl?text=';
-  await launchUrl(Uri.parse(url + Uri.encodeComponent(_waText(r, shop))), mode: LaunchMode.externalApplication);
 }
 
 /// Inatumiwa na sehemu nyingine zinazohitaji kunakili maandishi ya risiti.
