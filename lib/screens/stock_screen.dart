@@ -5,6 +5,7 @@ import '../models/models.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/home_bus.dart';
+import '../utils/tab_aware.dart';
 import '../widgets/offline_note.dart';
 import '../widgets/swipe_to_delete.dart';
 import '../widgets/ui.dart';
@@ -25,7 +26,7 @@ class StockScreen extends StatefulWidget {
 /// Ukubwa wa kadi moja kwenye gridi (unatumika pia kusogeza hadi kadi mpya).
 const double _tileH = 130, _tileGap = 10;
 
-class _StockScreenState extends State<StockScreen> with UndoDelete {
+class _StockScreenState extends State<StockScreen> with UndoDelete implements TabAware {
   late Future<StockList> _f = Api.i.stock();
   StockList? _last; // orodha ya mwisho — inabaki wakati tunapakia upya
   final _q = TextEditingController();
@@ -54,6 +55,11 @@ class _StockScreenState extends State<StockScreen> with UndoDelete {
       _f = Api.i.stock();
     });
   }
+
+  /// Shell imefungua tab ya Stock tena: orodha ipakie upya, ili bidhaa
+  /// zilizoongezwa kwenye Mauzo/Risiti zionekane papo hapo.
+  @override
+  void onTabShown() => _reload();
 
   /// Muhtasari wa juu unajirekebisha papo hapo (bila kusubiri server).
   ({int products, int variants, int qty, int capital}) get _sum {

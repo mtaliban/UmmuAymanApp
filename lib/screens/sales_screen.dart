@@ -10,6 +10,7 @@ import '../api/api.dart';
 import '../api/live.dart';
 import '../api/outbox.dart';
 import '../models/models.dart';
+import '../services/auto_stock.dart';
 import '../services/day_pdf.dart';
 import '../theme.dart';
 import '../utils/format.dart';
@@ -809,9 +810,10 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
       }
     });
     _keepAbove();
-    if (r.ok) {
+    if (r.ok || r.queued) {
       // Bidhaa iliyoandikwa kwa mkono: iingizwe kwenye stock (jina + selling +
       // buying) ili ijayo itokee kwenye orodha badala ya kuandikwa tena.
+      // Bila mtandao, ombi la stock linaingia kwenye foleni.
       if (picked == null) await _rememberProduct(name: name, buying: buying, selling: price);
       Api.i.searchList().then((v) {
         if (mounted) setState(() => _stock = v);
@@ -822,22 +824,9 @@ class _SalesState extends State<SalesScreen> with WidgetsBindingObserver, UndoDe
   /// Bidhaa iliyoandikwa kwa mkono kwenye Mauzo inaingizwa kwenye stock
   /// (jina + selling + buying) ili mara ijayo ichaguliwe kwenye orodha badala
   /// ya kuandikwa tena. Idadi huwekwa 0 — idadi halisi huongezwa kwenye Stock.
-  Future<void> _rememberProduct({required String name, required int buying, required int selling}) async {
-    final nm = name.trim();
-    if (nm.isEmpty || selling <= 0) return;
-    if (_stock.any((v) => v.name.trim().toLowerCase() == nm.toLowerCase())) return;
-    try {
-      await Api.i.createProduct(
-        name: nm,
-        hasTypes: false,
-        qty: 0,
-        buying: buying < 0 ? 0 : buying,
-        selling: selling,
-      );
-    } catch (_) {
-      // Stock ni nyongeza — ombi la mauzo limeshafanikiwa, usimzuie mtu.
-    }
-  }
+  /// Bila mtandao, ombi linaingia kwenye foleni (AutoStock).
+  Future<void> _rememberProduct({required String name, required int buying, required int selling}) =>
+      AutoStock.remember(name: name, buying: buying, selling: selling, known: _stock);
 
   /// Siku ya zamani iliyohifadhiwa inafunguliwa yenyewe kabla ya kurekebisha
   /// kuongeza (S7).

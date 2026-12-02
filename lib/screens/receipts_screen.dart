@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../api/api.dart';
 import '../api/live.dart';
 import '../models/models.dart';
+import '../services/auto_stock.dart';
 import '../services/receipt_pdf.dart';
 import '../theme.dart';
 import '../utils/format.dart';
@@ -364,6 +365,11 @@ class ReceiptsScreenState extends State<ReceiptsScreen> {
       });
       await _load(); // next_number na hesabu mpya — kwa nyuma, bila mzunguko
       HomeBus.refresh();
+      // Bidhaa zilizoandikwa kwa mkono (haipo stock) ziingie stock yenyewe —
+      // ijayo zichaguliwe kwenye orodha badala ya kuandikwa tena.
+      for (final it in items.where((x) => x.variantId.isEmpty)) {
+        await AutoStock.remember(name: it.name, selling: it.price, buying: it.buying, known: _stock);
+      }
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted) setState(() => _newId = null);
       });
@@ -1544,7 +1550,8 @@ class _ItemsEditorState extends State<_ItemsEditor> {
   /// tunarudi kwenye [before].
   /// [missing] = ujumbe wa Kiswahili ikiwa njia hii haipo kwenye seva
   /// (404/405) — mf. kuongeza bidhaa kwenye risiti iliyoandikwa.
-  Future<void> _run(Future<Receipt> Function() f, {Receipt? optimistic, String? missing}) async {
+  /// Inarudi `true` ikiwa server imekubali (au imeshapokea) mabadiliko.
+  Future<bool> _run(Future<Receipt> Function() f, {Receipt? optimistic, String? missing}) async {
     final before = _r;
     setState(() {
       _busy = true;
@@ -1554,16 +1561,17 @@ class _ItemsEditorState extends State<_ItemsEditor> {
     if (optimistic != null) widget.onChanged?.call(optimistic);
     try {
       final r = await f();
-      if (!mounted) return;
+      if (!mounted) return true;
       setState(() => _r = r);
       widget.onChanged?.call(r);
       HomeBus.refresh();
+      return true;
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       if (e.status == 401) {
         Navigator.of(context, rootNavigator: true)
             .pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const PinScreen()), (_) => false);
-        return;
+        return false;
       }
       // 404/405 ya kawaida ya router (route haipo) ndiyo inaonyeshwa kama
       // [missing]; 404 yenye ujumbe halisi ("Risiti haipo", "Bidhaa haipo")
@@ -1576,13 +1584,15 @@ class _ItemsEditorState extends State<_ItemsEditor> {
         _err = (missing != null && routeHaina && (e.status == 404 || e.status == 405)) ? missing : e.message;
       });
       widget.onChanged?.call(before);
+      return false;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _r = before;
         _err = '$e';
       });
       widget.onChanged?.call(before);
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1632,7 +1642,7 @@ class _ItemsEditorState extends State<_ItemsEditor> {
       discount: res.discount,
       buying: res.buying,
     );
-    await _run(
+    final ok = await _run(
       () => Api.i.addReceiptItem(_r.id,
           variantId: res.variantId,
           name: res.name,
@@ -1643,6 +1653,11 @@ class _ItemsEditorState extends State<_ItemsEditor> {
       optimistic: _r.withItems([..._r.items, added]),
       missing: 'Seva haijawezesha kuongeza bidhaa kwenye risiti bado',
     );
+    // Bidhaa iliyoandikwa kwa mkono (haipo stock): iingizwe stock yenyewe ili
+    // ijayo ichaguliwe kwenye orodha badala ya kuandikwa tena.
+    if (ok && res.variantId.isEmpty) {
+      await AutoStock.remember(name: res.name, selling: res.price, buying: res.buying);
+    }
   }
 
   bool get _lastItem => _err != null && _err!.contains('Bidhaa ya mwisho');
