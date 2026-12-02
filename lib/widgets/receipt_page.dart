@@ -70,16 +70,23 @@ class ReceiptPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              // ---------- bango la duka — JUULI ya risiti, picha KAMILI kama
+              // ilivyo (haikatwi); limefinywa ili risiti ibaki ukurasa mmoja.
+              Center(
+                child: SizedBox(
+                  height: 106,
+                  child: BrandBanner(semanticLabel: 'Bango la $shopName'),
+                ),
+              ),
+              const SizedBox(height: 12),
               // ---------- kichwa
               Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                // Nembo halisi ya duka (ile ya bango) — ina jina la duka ndani
-                // yake, hivyo jina halirudiwi kwa maandishi.
-                // Nembo inapungua kwa upole kama nafasi ni ndogo (simu nyembamba),
-                // badala ya kusukuma "RISITI" nje ya ukurasa.
                 Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: BrandMark(height: 44, semanticLabel: shopName),
+                  child: Text(
+                    shopName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF111827)),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -197,11 +204,7 @@ class ReceiptPage extends StatelessWidget {
                 const SizedBox(width: 26),
                 Expanded(child: _signature(r.customerName.trim().isEmpty ? '' : custName, 'Sahihi ya mteja')),
               ]),
-              const SizedBox(height: 22),
-
-              // ---------- bango la duka (picha kamili ya tangazo)
-              Image.asset('assets/brand/bango.jpg', height: 250, fit: BoxFit.contain),
-              const SizedBox(height: 18),
+              const SizedBox(height: 26),
             ]),
           ),
           const Center(

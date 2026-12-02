@@ -82,13 +82,9 @@ class ReceiptPdf {
         pw.TextStyle(font: font ?? a.reg, fontSize: size, color: color ?? text, letterSpacing: spacing);
     pw.Widget label(String t) => pw.Text(t, style: st(8.5, font: a.bold, color: grey, spacing: 1));
 
-    // Nembo halisi ya duka (bango kamili la duka: taji, jina, ukanda na mfuko),
-    // si mchoro.
-    final logoBytes = await rootBundle.load('assets/brand/logo_duka.jpg');
-    final logo = pw.MemoryImage(logoBytes.buffer.asUint8List(logoBytes.offsetInBytes, logoBytes.lengthInBytes));
-    // Bango kamili la duka (picha ya tangazo) — chini ya risiti.
-    final bangoBytes = await rootBundle.load('assets/brand/bango.jpg');
-    final bango = pw.MemoryImage(bangoBytes.buffer.asUint8List(bangoBytes.offsetInBytes, bangoBytes.lengthInBytes));
+    // Bango la duka — picha KAMILI kama ilivyo (taji, roses, mfuko wa pinki,
+    // bidhaa, bei na namba). Ikikosa, PDF inaendelea bila picha.
+    final bango = await _assetImage('assets/brand/bango.jpg');
 
     final doc = pw.Document(theme: pw.ThemeData.withFont(base: a.reg, bold: a.bold));
     doc.addPage(pw.MultiPage(
@@ -109,15 +105,16 @@ class ReceiptPdf {
         child: pw.Center(child: pw.Text('Asante kwa kununua nasi!', style: st(10.5, font: a.bold))),
       ),
       build: (ctx) => [
-        pw.SizedBox(height: 30),
+        pw.SizedBox(height: 24),
+        // ===== Bango la duka — JUULI ya risiti. Limefinywa (urefu 150) ili
+        // risiti yote ibaki ukurasa mmoja, lakini picha yote inaonekana:
+        // hakuna sehemu ya bango inayokatwa.
+        if (bango != null) ...[
+          pw.Center(child: pw.Image(bango, height: 150, fit: pw.BoxFit.contain)),
+          pw.SizedBox(height: 16),
+        ],
         // ===== Kichwa
         pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
-          // Nembo halisi ya duka kutoka bango (picha, si mchoro wa code).
-          pw.Container(
-            width: 132,
-            child: pw.Image(logo, fit: pw.BoxFit.contain),
-          ),
-          pw.SizedBox(width: 14),
           pw.Expanded(
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
               pw.Text(shopName, style: st(15.5, font: a.xbold)),
@@ -233,20 +230,24 @@ class ReceiptPdf {
             ),
           ),
         ]),
-        pw.SizedBox(height: 24),
-        // ===== Bango la duka: picha kamili ya tangazo (Bei Bora · Delivery
-        // Mikoa Yote · namba ya WhatsApp) — mteja aione kwenye risiti.
-        pw.Center(
-          child: pw.Container(
-            width: 190,
-            child: pw.Image(bango, fit: pw.BoxFit.contain),
-          ),
-        ),
       ],
     ));
 
-    // Bango la duka liko CHINI ya ukurasa huu; hakuna ukurasa wa pili.
+    // Risiti ni ukurasa mmoja tu — bango liko juu ya risiti, si ukurasa wa pili.
     return doc;
+  }
+
+  /// Picha ya asset -> `MemoryImage`. Ikikosekana, inarudi `null` ili PDF
+  /// iendelee kutengenezwa bila picha (risiti isishindwe kutumwa).
+  /// `offsetInBytes`/`lengthInBytes` ni muhimu: `rootBundle` inaweza kurudisha
+  /// mwonekano wa buffer kubwa, na kusoma buffer yote kunaharibu picha.
+  static Future<pw.MemoryImage?> _assetImage(String path) async {
+    try {
+      final bytes = await rootBundle.load(path);
+      return pw.MemoryImage(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
+    } catch (_) {
+      return null;
+    }
   }
 
   // ---------- jedwali
