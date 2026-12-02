@@ -31,18 +31,22 @@ class BrandMark extends StatelessWidget {
       );
 }
 
-/// Bango kamili la duka (picha ile ya matangazo — bidhaa, bei na namba) KAMA
-/// ILIVYO: haikatwi, haivutwi, sehemu yake yoyote haipotei. Hutumika juu ya
-/// risiti, limefinywa ili risiti ibaki ukurasa mmoja.
+/// Bango la duka (picha ile ya matangazo — bidhaa, bei na namba) likiwa
+/// PEMBENI kwenye kichwa cha risiti. Kwa kawaida hutumia [BoxFit.cover]:
+/// linajaza kisanduku chake (sehemu isiyoingia haionekani) badala ya kuwa
+/// picha ndogo katikati ya nafasi nyeupe.
 class BrandBanner extends StatelessWidget {
   final String? semanticLabel;
-  const BrandBanner({super.key, this.semanticLabel});
+  final BoxFit fit;
+  const BrandBanner({super.key, this.semanticLabel, this.fit = BoxFit.cover});
 
   @override
   Widget build(BuildContext context) => Image.asset(
         'assets/brand/bango.jpg',
         width: double.infinity,
-        fit: BoxFit.contain,
+        height: double.infinity,
+        fit: fit,
+        alignment: Alignment.topCenter,
         filterQuality: FilterQuality.high,
         semanticLabel: semanticLabel,
         // Picha ikikosekana, risiti inaendelea bila bango (haisimami).

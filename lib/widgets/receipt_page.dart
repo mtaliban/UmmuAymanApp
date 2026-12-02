@@ -70,26 +70,18 @@ class ReceiptPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              // ---------- bango la duka — JUULI ya risiti, picha KAMILI kama
-              // ilivyo (haikatwi); limefinywa ili risiti ibaki ukurasa mmoja.
-              Center(
-                child: SizedBox(
-                  height: 106,
-                  child: BrandBanner(semanticLabel: 'Bango la $shopName'),
-                ),
-              ),
-              const SizedBox(height: 12),
               // ---------- kichwa
               Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                Expanded(
-                  child: Text(
-                    shopName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF111827)),
-                  ),
+                // Bango la duka PEMBENI (kushoto), limefinywa kwenye kisanduku
+                // na kukatwa (`cover`, kuanzia juu): jina la duka na bidhaa kuu
+                // zinaonekana; sehemu ya chini ya bango haionekani.
+                SizedBox(
+                  width: 126,
+                  height: 82,
+                  child: BrandBanner(fit: BoxFit.cover, semanticLabel: 'Bango la $shopName'),
                 ),
                 const SizedBox(width: 12),
+                const Spacer(),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   const Text('RISITI',
                       style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: _blue, letterSpacing: 2)),

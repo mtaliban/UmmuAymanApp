@@ -105,16 +105,24 @@ class ReceiptPdf {
         child: pw.Center(child: pw.Text('Asante kwa kununua nasi!', style: st(10.5, font: a.bold))),
       ),
       build: (ctx) => [
-        pw.SizedBox(height: 24),
-        // ===== Bango la duka — JUULI ya risiti. Limefinywa (urefu 150) ili
-        // risiti yote ibaki ukurasa mmoja, lakini picha yote inaonekana:
-        // hakuna sehemu ya bango inayokatwa.
-        if (bango != null) ...[
-          pw.Center(child: pw.Image(bango, height: 150, fit: pw.BoxFit.contain)),
-          pw.SizedBox(height: 16),
-        ],
+        pw.SizedBox(height: 26),
         // ===== Kichwa
         pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+          // Bango la duka PEMBENI (kushoto), limefinywa kwenye kisanduku
+          // 132×86 na kukatwa (`cover`, kuanzia juu): sehemu ya chini ya bango
+          // haionekani — jina na bidhaa kuu zinaonekana wazi.
+          if (bango != null) ...[
+            pw.SizedBox(
+              width: 132,
+              height: 86,
+              child: pw.Image(
+                bango,
+                fit: pw.BoxFit.cover,
+                alignment: pw.Alignment.topCenter,
+              ),
+            ),
+            pw.SizedBox(width: 14),
+          ],
           pw.Expanded(
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
               pw.Text(shopName, style: st(15.5, font: a.xbold)),
